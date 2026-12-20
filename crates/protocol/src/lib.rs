@@ -1,4 +1,35 @@
-pub const HEADER_LEN: usize = 4 + 8 + 1;
+pub const MAGIC: [u8; 2] = *b"VS";
+pub const VERSION: u8 = 1;
+pub const HEADER_LEN: usize = 2 + 1 + 4 + 8 + 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum StreamId {
+    System = 0,
+    Mic = 1,
+}
+
+impl StreamId {
+    pub const ALL: [StreamId; 2] = [StreamId::System, StreamId::Mic];
+}
+
+impl From<StreamId> for u8 {
+    fn from(id: StreamId) -> u8 {
+        id as u8
+    }
+}
+
+impl TryFrom<u8> for StreamId {
+    type Error = DecodeError;
+
+    fn try_from(raw: u8) -> Result<Self, DecodeError> {
+        match raw {
+            0 => Ok(StreamId::System),
+            1 => Ok(StreamId::Mic),
+            other => Err(DecodeError::UnknownStream(other)),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioPacket {
@@ -11,7 +42,23 @@ pub struct AudioPacket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
     Truncated,
+    BadMagic,
+    UnsupportedVersion(u8),
+    UnknownStream(u8),
 }
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DecodeError::Truncated => write!(f, "packet shorter than header"),
+            DecodeError::BadMagic => write!(f, "packet magic mismatch"),
+            DecodeError::UnsupportedVersion(v) => write!(f, "unsupported protocol version {v}"),
+            DecodeError::UnknownStream(id) => write!(f, "unknown stream id {id}"),
+        }
+    }
+}
+
+impl std::error::Error for DecodeError {}
 
 impl AudioPacket {
     pub fn encoded_len(&self) -> usize {
@@ -24,7 +71,13 @@ impl AudioPacket {
         out
     }
 
+    pub fn stream(&self) -> Result<StreamId, DecodeError> {
+        StreamId::try_from(self.stream_id)
+    }
+
     pub fn encode_into(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&MAGIC);
+        out.push(VERSION);
         out.extend_from_slice(&self.seq.to_be_bytes());
         out.extend_from_slice(&self.timestamp.to_be_bytes());
         out.push(self.stream_id);
@@ -35,7 +88,15 @@ impl AudioPacket {
         if bytes.len() < HEADER_LEN {
             return Err(DecodeError::Truncated);
         }
-        let (seq, rest) = bytes.split_at(4);
+        let (magic, rest) = bytes.split_at(2);
+        if magic != MAGIC {
+            return Err(DecodeError::BadMagic);
+        }
+        let (version, rest) = rest.split_at(1);
+        if version[0] != VERSION {
+            return Err(DecodeError::UnsupportedVersion(version[0]));
+        }
+        let (seq, rest) = rest.split_at(4);
         let (timestamp, rest) = rest.split_at(8);
         let (stream_id, payload) = rest.split_at(1);
         Ok(Self {
@@ -77,16 +138,42 @@ mod tests {
     #[test]
     fn uses_big_endian_layout() {
         let bytes = sample().encode();
-        assert_eq!(&bytes[..4], &[0xDE, 0xAD, 0xBE, 0xEF]);
-        assert_eq!(&bytes[4..12], &[1, 2, 3, 4, 5, 6, 7, 8]);
-        assert_eq!(bytes[12], 7);
-        assert_eq!(&bytes[13..], &[1, 2, 3, 4, 5]);
+        assert_eq!(&bytes[..2], b"VS");
+        assert_eq!(bytes[2], VERSION);
+        assert_eq!(&bytes[3..7], &[0xDE, 0xAD, 0xBE, 0xEF]);
+        assert_eq!(&bytes[7..15], &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(bytes[15], 7);
+        assert_eq!(&bytes[16..], &[1, 2, 3, 4, 5]);
     }
 
     #[test]
     fn rejects_truncated_header() {
         let bytes = sample().encode();
         assert_eq!(AudioPacket::decode(&bytes[..HEADER_LEN - 1]), Err(DecodeError::Truncated));
+    }
+
+    #[test]
+    fn rejects_bad_magic() {
+        let mut bytes = sample().encode();
+        bytes[0] = b'X';
+        assert_eq!(AudioPacket::decode(&bytes), Err(DecodeError::BadMagic));
+    }
+
+    #[test]
+    fn rejects_other_versions() {
+        let mut bytes = sample().encode();
+        bytes[2] = VERSION + 1;
+        assert_eq!(AudioPacket::decode(&bytes), Err(DecodeError::UnsupportedVersion(VERSION + 1)));
+    }
+
+    #[test]
+    fn maps_stream_ids() {
+        for id in StreamId::ALL {
+            assert_eq!(StreamId::try_from(u8::from(id)), Ok(id));
+        }
+        let packet = AudioPacket { stream_id: StreamId::Mic.into(), ..sample() };
+        assert_eq!(packet.stream(), Ok(StreamId::Mic));
+        assert_eq!(sample().stream(), Err(DecodeError::UnknownStream(7)));
     }
 
     #[test]
