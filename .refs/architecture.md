@@ -31,6 +31,13 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   length field: it is the rest of the datagram, so packets must never be
   concatenated or sent over a stream transport without adding framing.
 - All header integers are big-endian (network order).
+- The `VS` magic + version byte lead every packet so stray datagrams on the
+  port are dropped cheaply. Any header layout change must bump `VERSION`;
+  peers on different versions reject each other's packets outright.
+- `stream_id` stays a raw `u8` in `AudioPacket` so a newer peer's unknown
+  streams still decode; callers map it with `AudioPacket::stream` and skip
+  `UnknownStream`. `System` carries the sender's system audio, `Mic` its
+  microphone.
 
 ## Known gaps
 
