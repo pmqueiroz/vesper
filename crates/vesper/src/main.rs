@@ -10,7 +10,10 @@ fn run(config: &Config) -> std::io::Result<()> {
     let socket = UdpSocket::bind(config.bind)?;
     signal::install();
     let bridge = Bridge::start(socket, config, backend.as_mut())?;
-    eprintln!("vesper: bridging {} <-> {} (Ctrl-C to stop)", config.bind, config.peer);
+    eprintln!(
+        "vesper: bridging {} <-> {} (Ctrl-C to stop, twice to force)",
+        config.bind, config.peer
+    );
     while !signal::interrupted() {
         std::thread::sleep(Duration::from_millis(100));
     }

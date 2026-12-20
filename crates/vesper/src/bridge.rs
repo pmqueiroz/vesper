@@ -8,9 +8,10 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const RECV_TIMEOUT: Duration = Duration::from_millis(100);
+const STOP_GRACE: Duration = Duration::from_secs(2);
 
 fn source_stream(source: Source) -> StreamId {
     match source {
@@ -30,7 +31,7 @@ type SharedJitter = Arc<Mutex<JitterBuffer>>;
 
 pub struct Bridge {
     shutdown: Arc<AtomicBool>,
-    threads: Vec<(String, JoinHandle<io::Result<()>>)>,
+    threads: Vec<(String, JoinHandle<()>)>,
 }
 
 impl Bridge {
@@ -87,9 +88,12 @@ impl Bridge {
         body: impl FnOnce(&AtomicBool) -> io::Result<()> + Send + 'static,
     ) -> io::Result<()> {
         let stop = self.shutdown.clone();
-        let handle = std::thread::Builder::new()
-            .name(name.clone())
-            .spawn(move || body(&stop))?;
+        let label = name.clone();
+        let handle = std::thread::Builder::new().name(name.clone()).spawn(move || {
+            if let Err(err) = body(&stop) {
+                eprintln!("vesper: {label} stopped: {err}");
+            }
+        })?;
         self.threads.push((name, handle));
         Ok(())
     }
@@ -100,16 +104,23 @@ impl Bridge {
 
     pub fn wait(self) {
         for (name, handle) in self.threads {
-            match handle.join() {
-                Ok(Ok(())) => {}
-                Ok(Err(err)) => eprintln!("vesper: {name} stopped: {err}"),
-                Err(_) => eprintln!("vesper: {name} panicked"),
+            if handle.join().is_err() {
+                eprintln!("vesper: {name} panicked");
             }
         }
     }
 
-    pub fn stop(self) {
+    pub fn stop(mut self) {
         self.shutdown.store(true, Ordering::Relaxed);
+        let deadline = Instant::now() + STOP_GRACE;
+        while Instant::now() < deadline && !self.threads.iter().all(|(_, handle)| handle.is_finished()) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (finished, stuck): (Vec<_>, Vec<_>) = self.threads.drain(..).partition(|(_, handle)| handle.is_finished());
+        for (name, _) in &stuck {
+            eprintln!("vesper: {name} did not stop, abandoning it");
+        }
+        self.threads = finished;
         self.wait();
     }
 }
@@ -180,6 +191,7 @@ fn receive(
     stop: &AtomicBool,
 ) -> io::Result<()> {
     let mut buf = [0u8; 2048];
+    let mut heard = [false; 2];
     while !stop.load(Ordering::Relaxed) {
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(received) => received,
@@ -193,6 +205,9 @@ fn receive(
             continue;
         };
         let Ok(stream) = packet.stream() else { continue };
+        if !std::mem::replace(&mut heard[stream as usize], true) {
+            eprintln!("vesper: receiving {stream:?} from {from}");
+        }
         if let Some(jitter) = &jitters[stream as usize] {
             jitter.lock().unwrap().push(packet.seq, packet.payload);
         }
