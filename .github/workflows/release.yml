@@ -1,0 +1,200 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          crate="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ "$version" != "$crate" ]; then
+            echo "tag $GITHUB_REF_NAME does not match workspace version $crate" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  package-macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: target/dist/*.tar.gz*
+
+  package-windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: rustup target add x86_64-pc-windows-msvc
+      - run: cargo build --release -p vesper --target x86_64-pc-windows-msvc
+      - shell: pwsh
+        run: |
+          $name = "vesper-${{ needs.version.outputs.version }}-x86_64-pc-windows-msvc"
+          New-Item -ItemType Directory -Force target/dist | Out-Null
+          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/vesper.exe, LICENSE, README.md -DestinationPath "target/dist/$name.zip"
+          $hash = (Get-FileHash "target/dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii -NoNewline "target/dist/$name.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: target/dist/*.zip*
+
+  package-linux:
+    needs: version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo build --release -p vesper
+      - run: |
+          name="vesper-${{ needs.version.outputs.version }}-x86_64-unknown-linux-gnu"
+          mkdir -p target/dist
+          tar -czf "target/dist/$name.tar.gz" -C target/release vesper -C "$PWD" LICENSE README.md
+          (cd target/dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: target/dist/*.tar.gz*
+
+  release:
+    needs: [package-macos, package-windows, package-linux]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+
+  publish-homebrew:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-macos
+          path: dist
+      - id: meta
+        run: echo "sha=$(awk '{print $1}' dist/*universal-apple-darwin.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: pmqueiroz/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - name: Write cask
+        working-directory: tap
+        run: |
+          mkdir -p Casks
+          cat > Casks/vesper.rb << 'CASK'
+          cask "vesper" do
+            version "@VERSION@"
+            sha256 "@SHA@"
+
+            url "https://github.com/pmqueiroz/vesper/releases/download/v#{version}/vesper-#{version}-universal-apple-darwin.tar.gz"
+            name "Vesper"
+            desc "Full-duplex LAN audio bridge for system audio and microphone"
+            homepage "https://github.com/pmqueiroz/vesper"
+
+            depends_on macos: ">= :big_sur"
+
+            binary "vesper"
+            artifact "Vesper.driver", target: "/Library/Audio/Plug-Ins/HAL/Vesper.driver"
+
+            postflight do
+              system_command "/usr/bin/xattr",
+                             args: ["-dr", "com.apple.quarantine", "#{staged_path}/vesper", "/Library/Audio/Plug-Ins/HAL/Vesper.driver"],
+                             sudo: true
+              system_command "/usr/bin/killall", args: ["coreaudiod"], sudo: true
+            end
+
+            uninstall_postflight do
+              system_command "/usr/bin/killall", args: ["coreaudiod"], sudo: true
+            end
+
+            caveats "Vesper Speaker and Vesper Microphone appear after coreaudiod restarts (done on install)."
+          end
+          CASK
+          sed -i "s/@VERSION@/${{ needs.version.outputs.version }}/; s/@SHA@/${{ steps.meta.outputs.sha }}/" Casks/vesper.rb
+      - name: Push
+        working-directory: tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Casks/vesper.rb
+          git diff --cached --quiet || git commit -m "feat: update vesper to ${{ needs.version.outputs.version }}"
+          git push
+
+  publish-scoop:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-windows
+          path: dist
+      - id: meta
+        run: echo "sha=$(awk '{print $1}' dist/*windows-msvc.zip.sha256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: pmqueiroz/scoop-bucket
+          token: ${{ secrets.PACKAGES_TOKEN }}
+          path: bucket
+      - name: Write manifest
+        working-directory: bucket
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SHA: ${{ steps.meta.outputs.sha }}
+        run: |
+          jq -n --arg version "$VERSION" --arg sha "$SHA" '{
+            version: $version,
+            description: "Full-duplex LAN audio bridge for system audio and microphone",
+            homepage: "https://github.com/pmqueiroz/vesper",
+            license: "MIT",
+            architecture: {
+              "64bit": {
+                url: "https://github.com/pmqueiroz/vesper/releases/download/v\($version)/vesper-\($version)-x86_64-pc-windows-msvc.zip",
+                hash: $sha
+              }
+            },
+            bin: "vesper.exe",
+            checkver: { github: "https://github.com/pmqueiroz/vesper" },
+            autoupdate: {
+              architecture: {
+                "64bit": {
+                  url: "https://github.com/pmqueiroz/vesper/releases/download/v$version/vesper-$version-x86_64-pc-windows-msvc.zip"
+                }
+              }
+            }
+          }' > vesper.json
+      - name: Push
+        working-directory: bucket
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add vesper.json
+          git diff --cached --quiet || git commit -m "feat: update vesper to ${{ needs.version.outputs.version }}"
+          git push
