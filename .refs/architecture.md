@@ -314,6 +314,14 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   three frames and zero-filling underruns. Each ring end is touched only by
   its device's IO thread, which is why `Rings` can hand out `&mut` through
   `UnsafeCell`.
+- Packaging: `scripts/package-macos-driver.sh` (macOS only) builds both
+  Apple targets, `lipo`s them into `Vesper.driver/Contents/MacOS/Vesper`,
+  stamps the workspace version into `bundle/Info.plist` and signs ad hoc
+  unless `VESPER_SIGNING_IDENTITY` is set. Install by copying into
+  `/Library/Audio/Plug-Ins/HAL/` and restarting `coreaudiod`.
+- **`Info.plist`, the exported `VesperDriverFactory` symbol and the type UUID
+  bytes must agree**, or coreaudiod silently skips the bundle. `bundle`
+  holds all three and its tests pin the plist to them.
 - **If the rings cannot be opened at `Initialize` (e.g. a sandbox denial),
   the devices still appear** and stream silence, instead of failing
   coreaudiod's plug-in load.
@@ -329,4 +337,3 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - The Windows backend is only cross-checked from Linux, never run in CI.
 - The Linux backend is only tested for loading and error paths; CI has no
   audio server.
-- `driver-macos` is empty.
