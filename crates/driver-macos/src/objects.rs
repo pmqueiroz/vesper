@@ -13,8 +13,7 @@ pub const SPEAKER_STREAM: u32 = 3;
 pub const MIC: u32 = 4;
 pub const MIC_STREAM: u32 = 5;
 
-pub const SPEAKER_UID: &str = "VesperSpeaker_UID";
-pub const MIC_UID: &str = "VesperMicrophone_UID";
+pub use shm::devices::{MIC_DEVICE_UID as MIC_UID, SPEAKER_DEVICE_UID as SPEAKER_UID};
 pub const MODEL_UID_VALUE: &str = "VesperDevice_ModelUID";
 
 pub const SCOPE_GLOBAL: u32 = fourcc(b"glob");
