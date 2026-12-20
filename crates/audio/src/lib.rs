@@ -39,3 +39,14 @@ pub trait AudioBackend {
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>>;
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>>;
 }
+
+pub fn platform_backend() -> io::Result<Box<dyn AudioBackend>> {
+    #[cfg(target_os = "linux")]
+    return Ok(Box::new(linux::PulseBackend::new()?));
+    #[cfg(target_os = "macos")]
+    return Ok(Box::new(macos::CoreAudioBackend::new()?));
+    #[cfg(windows)]
+    return Ok(Box::new(windows::WasapiBackend::new()?));
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    return Err(io::Error::new(io::ErrorKind::Unsupported, "no audio backend for this platform"));
+}
