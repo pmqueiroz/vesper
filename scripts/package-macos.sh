@@ -12,15 +12,41 @@ rm -rf "$stage"
 mkdir -p "$stage"
 "$root/scripts/package-macos-driver.sh" "$stage/Vesper.driver"
 
-bins=()
 for target in "${targets[@]}"; do
 	cargo build --manifest-path "$root/Cargo.toml" --release -p vesper --target "$target"
-	bins+=("$root/target/$target/release/vesper")
 done
-lipo -create "${bins[@]}" -output "$stage/vesper"
+universal() {
+	local paths=()
+	for target in "${targets[@]}"; do paths+=("$root/target/$target/release/$1"); done
+	lipo -create "${paths[@]}" -output "$2"
+}
+universal vesper "$stage/vesper"
 codesign --force --sign "${VESPER_SIGNING_IDENTITY:--}" "$stage/vesper"
+
+app="$stage/Vesper.app/Contents"
+mkdir -p "$app/MacOS"
+universal vesper-tray "$app/MacOS/vesper-tray"
+cat > "$app/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>dev.vesper.tray</string>
+	<key>CFBundleName</key><string>Vesper</string>
+	<key>CFBundleExecutable</key><string>vesper-tray</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$version</string>
+	<key>CFBundleVersion</key><string>$version</string>
+	<key>LSMinimumSystemVersion</key><string>11.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>Vesper sends your microphone to the paired computer.</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$app/Info.plist"
+codesign --force --sign "${VESPER_SIGNING_IDENTITY:--}" "$stage/Vesper.app"
 cp "$root/LICENSE" "$root/README.md" "$stage/"
 
-tar -C "$stage" -czf "$dist/$name.tar.gz" vesper Vesper.driver LICENSE README.md
+tar -C "$stage" -czf "$dist/$name.tar.gz" vesper Vesper.app Vesper.driver LICENSE README.md
 (cd "$dist" && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
 echo "built $dist/$name.tar.gz"

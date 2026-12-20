@@ -52,7 +52,7 @@ jobs:
         run: |
           $name = "vesper-${{ needs.version.outputs.version }}-x86_64-pc-windows-msvc"
           New-Item -ItemType Directory -Force target/dist | Out-Null
-          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/vesper.exe, LICENSE, README.md -DestinationPath "target/dist/$name.zip"
+          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/vesper.exe, target/x86_64-pc-windows-msvc/release/vesper-tray.exe, LICENSE, README.md -DestinationPath "target/dist/$name.zip"
           $hash = (Get-FileHash "target/dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $name.zip" | Out-File -Encoding ascii -NoNewline "target/dist/$name.zip.sha256"
       - uses: actions/upload-artifact@v4
@@ -70,7 +70,7 @@ jobs:
       - run: |
           name="vesper-${{ needs.version.outputs.version }}-x86_64-unknown-linux-gnu"
           mkdir -p target/dist
-          tar -czf "target/dist/$name.tar.gz" -C target/release vesper -C "$PWD" LICENSE README.md
+          tar -czf "target/dist/$name.tar.gz" -C target/release vesper vesper-tray -C "$PWD" LICENSE README.md
           (cd target/dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
       - uses: actions/upload-artifact@v4
         with:
@@ -121,21 +121,30 @@ jobs:
 
             depends_on macos: ">= :big_sur"
 
+            app "Vesper.app"
             binary "vesper"
             artifact "Vesper.driver", target: "/Library/Audio/Plug-Ins/HAL/Vesper.driver"
 
             postflight do
               system_command "/usr/bin/xattr",
-                             args: ["-dr", "com.apple.quarantine", "#{staged_path}/vesper", "/Library/Audio/Plug-Ins/HAL/Vesper.driver"],
+                             args: ["-dr", "com.apple.quarantine", "#{staged_path}/vesper", "#{appdir}/Vesper.app", "/Library/Audio/Plug-Ins/HAL/Vesper.driver"],
                              sudo: true
               system_command "/usr/bin/killall", args: ["coreaudiod"], sudo: true
             end
+
+            uninstall quit:      "dev.vesper.tray",
+                      launchctl: "dev.vesper"
 
             uninstall_postflight do
               system_command "/usr/bin/killall", args: ["coreaudiod"], sudo: true
             end
 
-            caveats "Vesper Speaker and Vesper Microphone appear after coreaudiod restarts (done on install)."
+            zap trash: [
+              "~/Library/Application Support/vesper",
+              "~/Library/LaunchAgents/dev.vesper.plist",
+            ]
+
+            caveats "Open Vesper from Applications for the menu-bar icon, or run `vesper` in a terminal. Vesper Speaker and Vesper Microphone appear after coreaudiod restarts (done on install)."
           end
           CASK
           sed -i "s/@VERSION@/${{ needs.version.outputs.version }}/; s/@SHA@/${{ steps.meta.outputs.sha }}/" Casks/vesper.rb
@@ -181,6 +190,7 @@ jobs:
               }
             },
             bin: "vesper.exe",
+            shortcuts: [["vesper-tray.exe", "Vesper"]],
             checkver: { github: "https://github.com/pmqueiroz/vesper" },
             autoupdate: {
               architecture: {
