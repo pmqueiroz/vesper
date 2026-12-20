@@ -245,7 +245,7 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 ## Driver rings (`shm::devices`, `audio::ring`)
 
 - `shm::devices` is the single contract between the daemon and native
-  drivers: ring names and capacity. Drivers and daemon must be built from the
+  drivers: ring names, capacity and the macOS device UIDs. Drivers and daemon must be built from the
   same contract; there is no negotiation beyond the ring header's version.
 - **The driver owns its rings.** The daemon only attaches
   (`attach_driver_ring`); if its open *created* the ring, no driver is
@@ -259,6 +259,25 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   blocks on ring space: a missing or stalled driver must not stall the
   daemon. Bounding latency on that side is the driver's job (its consumer
   calls `discard_excess`).
+
+## macOS backend (`audio::macos`)
+
+- System audio and the virtual mic are the driver's rings: `Source::System`
+  consumes `SPEAKER_RING`, `Sink::VirtualMic` produces into `MIC_RING`.
+  Both need `Vesper.driver` installed.
+- The physical mic and speaker use AudioQueue: a callback API with no
+  dependency beyond system frameworks. Each queue is bridged to the blocking
+  stream API with a `shm::local` ring; the callback side never blocks or
+  allocates. Three 10 ms queue buffers; playback blocks once two frames are
+  queued in the ring, which bounds output latency.
+- The queue's `user_data` points into a `Box` held by the stream, and the
+  queue field is declared first, so it is disposed (synchronously) before
+  the ring end it calls into is freed. **Keep that field order.**
+- **Loop guards:** received system audio plays on the default output unless
+  that is Vesper Speaker, in which case it uses the default *system* output.
+  The driver refuses to be the system output, so this can never be Vesper.
+  Mic capture refuses to run when the default input is Vesper Microphone,
+  since there is no equivalent fallback.
 
 ## Windows virtual mic interface (`driver-windows`)
 
@@ -336,7 +355,13 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - **Linux feedback loop:** received system audio plays on the default sink.
   If the user makes `Vesper Speaker` the default, that audio is captured
   and sent back to the peer. Nothing prevents this yet.
-- No macOS backend; the binary is not wired to any OS backend.
+- The binary is not wired to any OS backend yet.
+- The macOS backend and driver are only cross-checked from Linux, never run
+  in CI.
+- coreaudiod runs plug-ins sandboxed; whether that sandbox allows the
+  driver's POSIX `shm_open` is unverified. If it doesn't, the devices appear
+  but stay silent (see the driver section), and the rings need an
+  XPC/Mach-service handoff instead.
 - Windows has no virtual mic driver; `Sink::VirtualMic` reports `NotFound`
   until one creates `MIC_RING`.
 - The Windows backend is only cross-checked from Linux, never run in CI.
