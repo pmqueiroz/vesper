@@ -2,8 +2,7 @@ use audio::memory::{MemoryBackend, MemoryHandle};
 use audio::{CHANNELS, FRAME_DURATION, FRAME_LEN, FRAME_SAMPLES, SAMPLE_RATE, Sink, Source};
 use std::net::UdpSocket;
 use std::time::{Duration, Instant};
-use vesper::bridge::Bridge;
-use vesper::cli::Config;
+use vesper::bridge::{Bridge, Options, Peer};
 
 fn tone(frequency: f32, index: usize) -> Box<[f32; FRAME_LEN]> {
     let mut frame = Box::new([0.0; FRAME_LEN]);
@@ -43,20 +42,32 @@ fn audible_frames(handle: &MemoryHandle, sink: Sink) -> usize {
 fn streams_audio_both_ways_over_udp() {
     let socket_a = UdpSocket::bind("127.0.0.1:0").unwrap();
     let socket_b = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let config = |peer: &UdpSocket, send_system, send_mic| Config {
-        peer: peer.local_addr().unwrap(),
-        bind: "127.0.0.1:0".parse().unwrap(),
+    let options = |send_system, send_mic| Options {
         jitter_frames: 3,
         send_system,
         send_mic,
     };
-    let config_a = config(&socket_b, true, false);
-    let config_b = config(&socket_a, false, true);
+    let peer_a = Peer::new(Some(socket_b.local_addr().unwrap()));
+    let peer_b = Peer::new(Some(socket_a.local_addr().unwrap()));
 
     let (mut backend_a, mut handle_a) = MemoryBackend::new();
     let (mut backend_b, mut handle_b) = MemoryBackend::new();
-    let bridge_a = Bridge::start(socket_a, &config_a, &mut backend_a).unwrap();
-    let bridge_b = Bridge::start(socket_b, &config_b, &mut backend_b).unwrap();
+    let bridge_a = Bridge::start(
+        socket_a,
+        options(true, false),
+        peer_a,
+        Box::new(|_, _| {}),
+        &mut backend_a,
+    )
+    .unwrap();
+    let bridge_b = Bridge::start(
+        socket_b,
+        options(false, true),
+        peer_b,
+        Box::new(|_, _| {}),
+        &mut backend_b,
+    )
+    .unwrap();
 
     let feeders = [
         feed(&mut handle_a, Source::System, 440.0, 40),
@@ -81,4 +92,37 @@ fn streams_audio_both_ways_over_udp() {
     drop((handle_a, handle_b));
     bridge_a.stop();
     bridge_b.stop();
+}
+
+#[test]
+fn delivers_announces_to_the_callback() {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let target = socket.local_addr().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (mut backend, _handle) = MemoryBackend::new();
+    let options = Options {
+        jitter_frames: 3,
+        send_system: false,
+        send_mic: false,
+    };
+    let bridge = Bridge::start(
+        socket,
+        options,
+        Peer::new(None),
+        Box::new(move |announce, from| tx.send((announce, from)).unwrap()),
+        &mut backend,
+    )
+    .unwrap();
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let announce = protocol::Announce {
+        id: 7,
+        peer: None,
+        port: 1234,
+        name: "other".into(),
+    };
+    sender.send_to(&announce.encode(), target).unwrap();
+    let (received, from) = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(received, announce);
+    assert_eq!(from, sender.local_addr().unwrap());
+    bridge.stop();
 }
