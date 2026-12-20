@@ -159,6 +159,19 @@ pub struct VirtualDevices {
 
 impl VirtualDevices {
     pub fn create() -> io::Result<Self> {
+        let mut devices = Self::open()?;
+        for index in devices.stale_modules()? {
+            devices.unload(index);
+        }
+        devices.physical = devices.defaults()?;
+        for (name, argument) in module_arguments() {
+            let index = devices.load(name, &argument)?;
+            devices.modules.push(index);
+        }
+        Ok(devices)
+    }
+
+    pub fn open() -> io::Result<Self> {
         let api = ContextApi::load()?;
         let mainloop = unsafe { (api.mainloop_new)() };
         let context = unsafe { (api.context_new)((api.mainloop_get_api)(mainloop), c"vesper".as_ptr()) };
@@ -170,14 +183,6 @@ impl VirtualDevices {
             modules: Vec::new(),
         };
         devices.connect()?;
-        for index in devices.stale_modules()? {
-            devices.unload(index);
-        }
-        devices.physical = devices.defaults()?;
-        for (name, argument) in module_arguments() {
-            let index = devices.load(name, &argument)?;
-            devices.modules.push(index);
-        }
         Ok(devices)
     }
 

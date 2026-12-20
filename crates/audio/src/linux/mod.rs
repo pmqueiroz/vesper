@@ -25,6 +25,10 @@ fn physical<'a>(chosen: &'a Option<String>, default: &'a Option<String>, kind: &
     }
 }
 
+pub fn list_devices(kind: DeviceKind) -> io::Result<Vec<Device>> {
+    VirtualDevices::open()?.list(kind)
+}
+
 impl PulseBackend {
     pub fn new() -> io::Result<Self> {
         simple::SimpleApi::get()?;

@@ -9,6 +9,11 @@ use shm::devices::{MIC_RING, RING_CAPACITY};
 use std::io;
 use wasapi::{Endpoint, WasapiCapture, WasapiPlayback};
 
+pub fn list_devices(kind: DeviceKind) -> io::Result<Vec<Device>> {
+    com::initialize()?;
+    devices::list(kind)
+}
+
 pub struct WasapiBackend {
     selection: Selection,
 }
@@ -24,8 +29,7 @@ impl WasapiBackend {
 
 impl AudioBackend for WasapiBackend {
     fn devices(&mut self, kind: DeviceKind) -> io::Result<Vec<Device>> {
-        com::initialize()?;
-        devices::list(kind)
+        list_devices(kind)
     }
 
     fn select(&mut self, selection: Selection) {

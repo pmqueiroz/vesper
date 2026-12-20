@@ -37,7 +37,7 @@ fn chosen(uid: &Option<String>) -> io::Result<Option<CFString>> {
     }
 }
 
-fn list(kind: DeviceKind) -> io::Result<Vec<Device>> {
+pub fn list_devices(kind: DeviceKind) -> io::Result<Vec<Device>> {
     let scope = match kind {
         DeviceKind::Output => SCOPE_OUTPUT,
         DeviceKind::Input => SCOPE_INPUT,
@@ -82,7 +82,7 @@ fn physical_input() -> io::Result<CFString> {
 
 impl AudioBackend for CoreAudioBackend {
     fn devices(&mut self, kind: DeviceKind) -> io::Result<Vec<Device>> {
-        list(kind)
+        list_devices(kind)
     }
 
     fn select(&mut self, selection: Selection) {

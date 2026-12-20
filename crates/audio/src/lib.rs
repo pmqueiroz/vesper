@@ -63,6 +63,17 @@ pub trait AudioBackend {
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>>;
 }
 
+pub fn list_devices(kind: DeviceKind) -> io::Result<Vec<Device>> {
+    #[cfg(target_os = "linux")]
+    return linux::list_devices(kind);
+    #[cfg(target_os = "macos")]
+    return macos::list_devices(kind);
+    #[cfg(windows)]
+    return windows::list_devices(kind);
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    return Ok(Vec::new());
+}
+
 pub fn platform_backend() -> io::Result<Box<dyn AudioBackend>> {
     #[cfg(target_os = "linux")]
     return Ok(Box::new(linux::PulseBackend::new()?));
