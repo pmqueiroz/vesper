@@ -350,12 +350,24 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   the devices still appear** and stream silence, instead of failing
   coreaudiod's plug-in load.
 
+## Binary lifecycle (`vesper` `main`)
+
+- `audio::platform_backend` is the one `cfg` switch choosing the OS backend;
+  nothing else in `vesper` is platform-specific except `signal`.
+- Order matters: backend first (Linux loads modules, Windows initializes COM
+  on the main thread, which must stay alive for the MTA), then the socket,
+  then the bridge. Shutdown reverses it. **`bridge.stop()` runs before the
+  backend drops**, so streams close before Linux unloads the modules they
+  are connected to.
+- `signal` sets a flag from SIGINT/SIGTERM (`signal(2)`) or the Windows
+  console control handler; `main` polls it every 100 ms. The handlers only
+  touch an atomic, which is all that is async-signal-safe.
+
 ## Known gaps
 
 - **Linux feedback loop:** received system audio plays on the default sink.
   If the user makes `Vesper Speaker` the default, that audio is captured
   and sent back to the peer. Nothing prevents this yet.
-- The binary is not wired to any OS backend yet.
 - The macOS backend and driver are only cross-checked from Linux, never run
   in CI.
 - coreaudiod runs plug-ins sandboxed; whether that sandbox allows the
