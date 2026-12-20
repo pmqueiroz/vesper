@@ -14,14 +14,15 @@ while each side's microphone shows up as an input on the other machine.
 
 ## Install
 
-macOS installs the `vesper` CLI and the `Vesper.driver` audio plug-in, then
-restarts `coreaudiod`. It asks for your password.
+macOS installs the Vesper menu-bar app, the `vesper` CLI and the
+`Vesper.driver` audio plug-in, then restarts `coreaudiod`. It asks for your
+password.
 
 ```sh
 brew install --cask pmqueiroz/tap/vesper
 ```
 
-Windows:
+Windows (installs `vesper` plus a "Vesper" Start menu shortcut for the tray):
 
 ```powershell
 scoop bucket add pmqueiroz https://github.com/pmqueiroz/scoop-bucket
@@ -39,26 +40,55 @@ Prebuilt archives for all three platforms are attached to every
 
 ## Usage
 
-Run the same command on both machines, each pointing at the other:
+### Tray app
+
+Start **Vesper** (Applications on macOS, the Start menu on Windows, or
+`vesper tray` / `vesper-tray` on Linux) on both machines. A tray / menu-bar
+icon appears, grey until a peer is connected and then lit. Its menu has:
+
+- **Peer**: every vesper found on the network. Pick one once; the other side
+  pairs back automatically, and the pairing survives restarts and IP changes.
+- **Play peer audio on**: the output for the other machine's system audio.
+- **Send microphone from**: the input sent as your mic.
+- **Play peer microphone on**: where the other machine's mic goes, the Vesper
+  Microphone by default or any output device (see Voicemeeter below).
+- **Send system audio** / **Send microphone** toggles.
+- **Start at login**.
+
+On Linux the icon uses the StatusNotifierItem protocol (KDE, XFCE, Cinnamon,
+and GNOME with the AppIndicator extension). Without a tray host, vesper keeps
+running and says so.
+
+### Command line
+
+The same engine runs without a tray, which suits servers and scripting:
 
 ```sh
-# on machine A (192.168.1.10)
-vesper --peer 192.168.1.20:47000
-
-# on machine B (192.168.1.20)
-vesper --peer 192.168.1.10:47000
+vesper peers                 # who is on the network
+vesper pair studio-pc        # by name, id prefix or host address
+vesper devices               # device ids for output / input / mic_output
+vesper set output alsa_output.usb-headset   # an empty value resets to default
+vesper run                   # run in the foreground (also: plain `vesper`)
+vesper autostart on --headless   # start the bare bridge at login (systemd on Linux)
 ```
 
-| Option | Default | Meaning |
-|---|---|---|
-| `--peer <host:port>` | required | the other vesper instance |
-| `--bind <port\|ip:port>` | `47000` | local UDP port or address |
-| `--jitter <frames>` | `3` | playout buffer in 20 ms frames (1-32); raise it on Wi-Fi |
-| `--no-system` | | don't send this machine's system audio |
-| `--no-mic` | | don't send this machine's microphone |
+Settings live in one file that both the tray and the CLI use, and a running
+vesper picks up changes to it within a second (`vesper config` shows its
+path; `VESPER_CONFIG` overrides it). Keys: `name`, `port`, `jitter`,
+`send_system`, `send_mic`, `peer_id`, `peer_name`, `peer_addr`, `output`,
+`input`, `mic_output`.
 
-Stop with `Ctrl-C`. UDP port 47000 must be allowed through the firewall on
-both machines.
+The original one-shot form still works and does not touch the settings file:
+
+```sh
+vesper --peer 192.168.1.20:47000 [--bind 47000] [--jitter 3] [--no-system] [--no-mic]
+```
+
+`--jitter` is the playout buffer in 20 ms frames (1-32); raise it on Wi-Fi.
+UDP port 47000 must be allowed through the firewall on both machines, and
+discovery uses LAN broadcast on that port. When the first packet of each
+stream arrives, vesper logs `receiving <stream> from <addr>`. If that line
+never appears, packets aren't getting through.
 
 ## How it works
 
@@ -126,11 +156,11 @@ and speakers are reached through AudioQueue.
   machine **except vesper itself**, so the peer's audio is never sent back.
   This needs Windows 10 2004 or newer; older versions fall back to plain
   loopback with a warning that echo will occur.
-- The mic is your default recording device; received audio plays on your
-  default output.
-- **There is no virtual microphone on Windows yet.** The peer's mic stream is
-  skipped until a driver exists (`crates/driver-windows` is the interface one
-  will plug into).
+- The mic and the output are your defaults unless you pick devices.
+- **There is no virtual microphone driver on Windows yet.** Point "Play peer
+  microphone on" at a virtual cable such as a Voicemeeter input instead;
+  otherwise the peer's mic stream is skipped (`crates/driver-windows` is the
+  interface a future driver will plug into).
 
 **Linux**: talks to PulseAudio, or PipeWire via `pipewire-pulse`. While
 vesper runs it creates:
@@ -152,8 +182,10 @@ the two machines. vesper guards against the common cases:
   device). vesper refuses to send the mic if Vesper Microphone is your
   default input.
 - **Windows:** process loopback excludes vesper's own playback.
-- **Linux:** not guarded yet. Don't make Vesper Speaker your default output
-  while vesper is running.
+- **Linux:** received audio and the mic always use the physical devices that
+  were default *before* vesper created its own (or the ones you picked).
+  Vesper devices, monitors and PipeWire's dummy output are refused. A machine
+  with no real output or input simply skips that stream.
 
 Note that sending all of your Mac's audio to the peer means setting Vesper
 Speaker as the default output, and then that Mac plays nothing locally.
@@ -171,7 +203,13 @@ vesper works alongside Voicemeeter, with two routing rules:
   peer hears its own audio inside your mic.
 
 Your processed Voicemeeter mic (for example B1) is what vesper sends to the
-peer when it is the default recording device.
+peer when it is the default recording device (or pick it under "Send
+microphone from").
+
+To use the **peer's mic in Windows apps**, set "Play peer microphone on" to a
+Voicemeeter input (for example "Voicemeeter AUX Input"), route that strip to
+a bus such as B2, and select "Voicemeeter Out B2" as the microphone in your
+app.
 
 ## Building
 
@@ -198,12 +236,16 @@ Design notes, invariants and known gaps live in [`.refs/`](./.refs/architecture.
 
 ## Known limitations
 
-- No virtual microphone on Windows yet.
+- No virtual microphone driver on Windows yet (route to a virtual cable).
+- Pairing is IPv4 only: discovery uses LAN broadcast. Over a VPN or across
+  subnets, pair by address (`vesper pair 10.0.0.5`).
+- An unpaired instance accepts the first peer that pairs with it.
 - The macOS driver is ad-hoc signed, not notarized. The Homebrew cask clears
   the quarantine flag on install.
 - macOS sandboxes plug-ins inside `coreaudiod`. If that sandbox blocks the
   driver's shared memory, the Vesper devices appear but stay silent.
 - No encryption or authentication: use it on networks you trust.
+- The Windows and macOS tray menus have not been tried on real machines yet.
 
 ## License
 
