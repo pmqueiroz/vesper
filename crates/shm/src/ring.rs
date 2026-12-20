@@ -202,13 +202,30 @@ impl<'a> Consumer<'a> {
     }
 }
 
+#[repr(C, align(64))]
+#[derive(Clone, Copy)]
+struct Line([u8; 64]);
+
+pub struct LocalRegion {
+    _lines: Box<[Line]>,
+}
+
+unsafe impl Send for LocalRegion {}
+unsafe impl Sync for LocalRegion {}
+
+pub fn local(capacity: usize) -> Result<(Producer<'static>, Consumer<'static>, std::sync::Arc<LocalRegion>), RingError> {
+    let mut lines = vec![Line([0; 64]); region_len(capacity).div_ceil(64)].into_boxed_slice();
+    let len = lines.len() * 64;
+    let ptr = lines.as_mut_ptr() as *mut u8;
+    init(unsafe { std::slice::from_raw_parts_mut(ptr, len) }, capacity)?;
+    let producer = unsafe { Producer::attach(ptr, len)? };
+    let consumer = unsafe { Consumer::attach(ptr, len)? };
+    Ok((producer, consumer, std::sync::Arc::new(LocalRegion { _lines: lines })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[repr(C, align(64))]
-    #[derive(Clone, Copy)]
-    struct Line([u8; 64]);
 
     fn region(capacity: usize) -> Vec<Line> {
         vec![Line([0; 64]); region_len(capacity).div_ceil(64)]
@@ -288,6 +305,17 @@ mod tests {
         assert_eq!(init(&mut region[1..], 4), Err(RingError::Misaligned));
         let (ptr, len) = (region.as_mut_ptr(), region.len());
         assert_eq!(unsafe { Consumer::attach(ptr, len) }.err(), Some(RingError::BadMagic));
+    }
+
+    #[test]
+    fn local_ring_survives_moves_of_its_owner() {
+        let (mut tx, mut rx, region) = local(16).unwrap();
+        let moved = std::thread::spawn(move || region).join().unwrap();
+        assert_eq!(tx.push(&[1.0, 2.0]), 2);
+        let mut out = [0.0; 2];
+        assert_eq!(rx.pop(&mut out), 2);
+        assert_eq!(out, [1.0, 2.0]);
+        drop(moved);
     }
 
     #[test]

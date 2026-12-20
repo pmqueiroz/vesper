@@ -3,7 +3,7 @@ pub mod mapping;
 pub mod ring;
 
 pub use mapping::SharedRegion;
-pub use ring::{Consumer, Producer, RingError, init, region_len};
+pub use ring::{Consumer, LocalRegion, Producer, RingError, init, local, region_len};
 
 pub fn open_ring(name: &str, capacity: usize) -> std::io::Result<SharedRegion> {
     let mut region = SharedRegion::open_or_create(name, region_len(capacity))?;
