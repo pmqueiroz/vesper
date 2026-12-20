@@ -65,6 +65,11 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   must stay mapped for the handle's lifetime, and there must be at most one
   producer and one consumer per region across all processes. Nothing enforces
   the single-role rule; breaking it is a data race.
+- `shm::local` builds the same ring over an aligned heap allocation for
+  in-process real-time handoff (e.g. an OS audio callback ↔ a blocking
+  stream). Producer and consumer hold `'static` borrows of the region, so
+  **the returned `Arc<LocalRegion>` must outlive both handles**; keep it in
+  the struct that owns them.
 - `clippy::missing_safety_doc` is allowed workspace-wide because the
   no-comments rule moves those contracts here.
 
