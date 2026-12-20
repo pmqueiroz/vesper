@@ -270,6 +270,25 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   (e.g. session 0) needs `Global\`, which needs `SeCreateGlobalPrivilege`;
   decide that when the real driver exists.
 
+## macOS driver (`driver-macos`)
+
+- Two devices rather than one duplex device: `Vesper Speaker` (output only)
+  and `Vesper Microphone` (input only), so each shows up once in the
+  matching picker. Object IDs are fixed constants in `objects`; there is no
+  dynamic object creation.
+- **Platform-neutral core, thin macOS shell.** `objects` (property tree and
+  value encoding) has no CoreAudio/CoreFoundation dependency and is
+  unit-tested on any OS. Only the C vtable and CF glue are
+  `cfg(target_os = "macos")`. Strings are the one value needing CF, so
+  `Value::write` takes a `make_string` callback that the shell backs with
+  `CFStringCreateWithCString`.
+- Fixed format, 48 kHz stereo packed float, matching `audio`: the HAL
+  converts for clients, so no sample-rate property is settable.
+- `CanBeDefaultSystemDevice` is 0 so alert sounds never route to a peer.
+- List-valued properties write as many items as fit in the caller's buffer
+  (the HAL probes with short buffers); scalar ones fail with `!siz`.
+- The crate is `cdylib` (the bundle binary) plus `rlib` so its tests link.
+
 ## Known gaps
 
 - **Linux feedback loop:** received system audio plays on the default sink.
