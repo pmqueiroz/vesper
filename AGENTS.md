@@ -7,10 +7,11 @@ explain the *why* and the gotchas.
 
 - [conventions.md](./.refs/conventions.md) — authoring rules: **no comments in
   code** (docs go in `.refs/`), reusable-component discipline. Read first.
-- [architecture.md](./.refs/architecture.md) — stack, layout, data model,
-  extension points, conventions. Fill in as the project takes shape.
-- [ci-cd.md](./.refs/ci-cd.md) — CI/CD pipeline: jobs, toolchain pin, what's
-  not set up yet.
+- [architecture.md](./.refs/architecture.md) — crate layout, wire format,
+  shared-memory rings, audio backends per OS, macOS driver, bridge threading,
+  known gaps.
+- [ci-cd.md](./.refs/ci-cd.md) — CI/CD pipeline: lint/cross-check gate,
+  3-OS test matrix, macOS driver artifact, what's not set up yet.
 - [incidents/](./.refs/incidents/README.md) — postmortems + standing rules;
   **read before any migration or destructive op**.
 
