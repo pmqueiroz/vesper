@@ -170,9 +170,27 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   threads only notice `stop` after their next frame (≤ 20 ms on real
   devices).
 
+## Linux backend (`audio::linux`)
+
+- Talks to PulseAudio, or PipeWire through `pipewire-pulse`, which every
+  mainstream desktop ships. One API covers both servers; no kernel module.
+- **`libpulse-simple.so.0` is `dlopen`ed, not linked** (`linux::dl`). The
+  build needs no `-dev` package or `pkg-config`, the binary starts on
+  machines without Pulse and reports a clean error, and the crate stays
+  dependency-free. `dlopen`/`dlsym` come from glibc's libc, which `std`
+  already links. Symbols are resolved once into a `'static` `SimpleApi`.
+- Buffer attributes: `fragsize` = one frame so `pa_simple_read` returns per
+  20 ms; `tlength` = two frames so `pa_simple_write` blocks once 40 ms is
+  queued. That blocking is the playback side of the timing contract.
+- `PA_SAMPLE_FLOAT32NE` is picked per endianness; the `#[repr(C)]` FFI
+  structs have their C sizes pinned by tests.
+
 ## Known gaps
 
-- `audio` has no OS backends yet, so the binary cannot run a real bridge.
+- Linux captures the default sink's monitor and has no virtual mic yet.
+- No Windows or macOS backend; the binary is not wired to any OS backend.
+- The Linux backend is only tested for loading and error paths; CI has no
+  audio server.
 - `driver-macos` is empty.
 - `driver-windows` (future virtual-mic driver interface) is not in the
   workspace yet.
