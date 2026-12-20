@@ -61,8 +61,21 @@ fn modified() -> Option<SystemTime> {
 }
 
 impl Engine {
-    pub fn start(settings: Settings, persist: bool, backend: Box<dyn AudioBackend>) -> io::Result<Self> {
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, settings.port))?;
+    pub fn start(
+        settings: Settings,
+        persist: bool,
+        backend: impl FnOnce() -> io::Result<Box<dyn AudioBackend>>,
+    ) -> io::Result<Self> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, settings.port)).map_err(|err| {
+            io::Error::new(
+                err.kind(),
+                format!(
+                    "cannot bind UDP port {} (is vesper already running?): {err}",
+                    settings.port
+                ),
+            )
+        })?;
+        let backend = backend()?;
         let identity = Arc::new(Mutex::new(identity(&settings)));
         let peer = Peer::new(settings.peer_addr);
         let announcer = {
@@ -208,6 +221,10 @@ impl Engine {
                         eprintln!("vesper: peer {} is at {}", seen.name, seen.addr);
                         self.pair(&seen)?;
                     }
+                }
+                None if self.settings.peer_addr.is_some_and(|addr| addr.ip() == seen.addr.ip()) => {
+                    eprintln!("vesper: {} at {} identified itself", seen.name, seen.addr);
+                    self.pair(&seen)?;
                 }
                 None if seen.paired_with == Some(own) => {
                     eprintln!("vesper: paired with {} ({}) at its request", seen.name, seen.addr);

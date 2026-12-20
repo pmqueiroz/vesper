@@ -1,3 +1,5 @@
+pub mod app;
+pub mod autostart;
 pub mod bridge;
 pub mod cli;
 pub mod codec;
@@ -6,3 +8,4 @@ pub mod engine;
 pub mod jitter;
 pub mod settings;
 pub mod signal;
+pub mod tray;

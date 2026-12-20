@@ -28,8 +28,8 @@ fn pairing_on_one_side_pairs_the_other() {
     };
     let (backend_a, _handle_a) = MemoryBackend::new();
     let (backend_b, _handle_b) = MemoryBackend::new();
-    let mut a = Engine::start(a_settings.clone(), false, Box::new(backend_a)).unwrap();
-    let mut b = Engine::start(b_settings, false, Box::new(backend_b)).unwrap();
+    let mut a = Engine::start(a_settings.clone(), false, || Ok(Box::new(backend_a))).unwrap();
+    let mut b = Engine::start(b_settings, false, || Ok(Box::new(backend_b))).unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(5);
     while b.settings().peer_id.is_none() && Instant::now() < deadline {
@@ -60,7 +60,7 @@ fn pairing_on_one_side_pairs_the_other() {
 #[test]
 fn changing_streams_restarts_the_bridge() {
     let (backend, _handle) = MemoryBackend::new();
-    let mut engine = Engine::start(settings("solo"), false, Box::new(backend)).unwrap();
+    let mut engine = Engine::start(settings("solo"), false, || Ok(Box::new(backend))).unwrap();
     engine.update(|s| s.jitter_frames = 5).unwrap();
     assert_eq!(engine.settings().jitter_frames, 5);
     assert!(engine.update(|s| s.port += 1).is_err());
