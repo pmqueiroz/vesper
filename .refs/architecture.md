@@ -63,9 +63,31 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - `clippy::missing_safety_doc` is allowed workspace-wide because the
   no-comments rule moves those contracts here.
 
+## Shared-memory mapping (`shm::mapping`)
+
+- `SharedRegion::open_or_create` is the only entry point: whichever process
+  wins the exclusive create owns `init` (`open_ring` does this); everyone else
+  attaches. Names are portable `[A-Za-z0-9._-]{1,30}` and get the platform
+  prefix (`/` POSIX, `Local\` Windows); 30 keeps macOS under its 31-char
+  `PSHMNAMLEN`.
+- POSIX FFI is hand-declared to stay dependency-free. **macOS declares
+  `shm_open` variadic and Linux does not**; on arm64 macOS a non-variadic
+  declaration passes `mode` in the wrong place. `O_CREAT`/`O_EXCL` values and
+  the `st_size` offset inside `struct stat` (48 Linux, 96 macOS) also differ
+  per OS; `fstat` reads into an oversized byte buffer instead of a declared
+  struct.
+- **An existing region smaller than requested is rejected**, because mapping
+  past a POSIX shm object's end turns the first access into `SIGBUS`. This
+  also catches a creator that has not reached `ftruncate` yet; callers retry.
+- Created regions are `fchmod`ed to `0666` so a daemon running as the user and
+  the macOS driver running as `_coreaudiod` can both open them regardless of
+  umask.
+- Windows mappings are pagefile-backed and vanish with the last handle, so
+  `unlink` only validates the name there. POSIX regions persist until
+  `unlink`, which is what lets the macOS driver outlive daemon restarts.
+
 ## Known gaps
 
 - `audio`, `driver-macos` and `vesper` are empty scaffolds.
-- `shm` has no cross-process mapping yet; rings only work in-process.
 - `driver-windows` (future virtual-mic driver interface) is not in the
   workspace yet.
