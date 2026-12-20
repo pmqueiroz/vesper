@@ -75,11 +75,15 @@ pub fn module_arguments() -> [(&'static CStr, String); 3] {
     [
         (
             c"module-null-sink",
-            format!("sink_name={SPEAKER_SINK} rate=48000 channels=2 sink_properties='device.description=\"Vesper Speaker\"'"),
+            format!(
+                "sink_name={SPEAKER_SINK} rate=48000 channels=2 sink_properties='device.description=\"Vesper Speaker\"'"
+            ),
         ),
         (
             c"module-null-sink",
-            format!("sink_name={MIC_FEED_SINK} rate=48000 channels=2 sink_properties='device.description=\"Vesper Mic Feed\"'"),
+            format!(
+                "sink_name={MIC_FEED_SINK} rate=48000 channels=2 sink_properties='device.description=\"Vesper Mic Feed\"'"
+            ),
         ),
         (
             c"module-remap-source",
@@ -91,9 +95,11 @@ pub fn module_arguments() -> [(&'static CStr, String); 3] {
 }
 
 pub fn is_ours(argument: &str) -> bool {
-    [SPEAKER_SINK, MIC_FEED_SINK, MIC_SOURCE]
-        .iter()
-        .any(|name| argument.split_whitespace().any(|kv| kv == format!("sink_name={name}") || kv == format!("source_name={name}")))
+    [SPEAKER_SINK, MIC_FEED_SINK, MIC_SOURCE].iter().any(|name| {
+        argument
+            .split_whitespace()
+            .any(|kv| kv == format!("sink_name={name}") || kv == format!("source_name={name}"))
+    })
 }
 
 pub struct VirtualDevices {
@@ -108,7 +114,12 @@ impl VirtualDevices {
         let api = ContextApi::load()?;
         let mainloop = unsafe { (api.mainloop_new)() };
         let context = unsafe { (api.context_new)((api.mainloop_get_api)(mainloop), c"vesper".as_ptr()) };
-        let mut devices = Self { api, mainloop, context, modules: Vec::new() };
+        let mut devices = Self {
+            api,
+            mainloop,
+            context,
+            modules: Vec::new(),
+        };
         devices.connect()?;
         for index in devices.stale_modules()? {
             devices.unload(index);
@@ -134,7 +145,10 @@ impl VirtualDevices {
     }
 
     fn connect(&mut self) -> io::Result<()> {
-        if unsafe { (self.api.context_connect)(self.context, std::ptr::null(), PA_CONTEXT_NOAUTOSPAWN, std::ptr::null()) } < 0 {
+        if unsafe {
+            (self.api.context_connect)(self.context, std::ptr::null(), PA_CONTEXT_NOAUTOSPAWN, std::ptr::null())
+        } < 0
+        {
             return Err(self.error());
         }
         loop {
@@ -169,11 +183,20 @@ impl VirtualDevices {
         let argument = CString::new(argument).unwrap();
         let mut index = PA_INVALID_INDEX;
         let operation = unsafe {
-            (self.api.load_module)(self.context, name.as_ptr(), argument.as_ptr(), on_loaded, (&raw mut index).cast())
+            (self.api.load_module)(
+                self.context,
+                name.as_ptr(),
+                argument.as_ptr(),
+                on_loaded,
+                (&raw mut index).cast(),
+            )
         };
         self.wait(operation)?;
         if index == PA_INVALID_INDEX {
-            return Err(io::Error::other(format!("pulse: failed to load {}", name.to_string_lossy())));
+            return Err(io::Error::other(format!(
+                "pulse: failed to load {}",
+                name.to_string_lossy()
+            )));
         }
         Ok(index)
     }

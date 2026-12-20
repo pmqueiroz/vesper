@@ -74,7 +74,9 @@ impl PlaybackStream for MemoryPlayback {
             std::thread::sleep(wait);
         }
         self.next = Some(deadline + FRAME_DURATION);
-        self.tx.send(Box::new(*frame)).map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
+        self.tx
+            .send(Box::new(*frame))
+            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
     }
 }
 
@@ -106,7 +108,10 @@ mod tests {
     fn streams_open_once() {
         let (mut backend, _handle) = MemoryBackend::new();
         assert!(backend.open_playback(Sink::Speaker).is_ok());
-        assert_eq!(backend.open_playback(Sink::Speaker).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            backend.open_playback(Sink::Speaker).err().unwrap().kind(),
+            io::ErrorKind::AlreadyExists
+        );
     }
 
     #[test]

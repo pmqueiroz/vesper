@@ -45,10 +45,16 @@ fn resolve(value: &str) -> Result<SocketAddr, String> {
 
 fn parse_bind(value: &str, peer: SocketAddr) -> Result<SocketAddr, String> {
     if let Ok(port) = value.parse::<u16>() {
-        let any: IpAddr = if peer.is_ipv6() { Ipv6Addr::UNSPECIFIED.into() } else { Ipv4Addr::UNSPECIFIED.into() };
+        let any: IpAddr = if peer.is_ipv6() {
+            Ipv6Addr::UNSPECIFIED.into()
+        } else {
+            Ipv4Addr::UNSPECIFIED.into()
+        };
         return Ok(SocketAddr::new(any, port));
     }
-    value.parse().map_err(|_| format!("invalid --bind '{value}': expected a port or ip:port"))
+    value
+        .parse()
+        .map_err(|_| format!("invalid --bind '{value}': expected a port or ip:port"))
 }
 
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
@@ -83,7 +89,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         Some(raw) => parse_bind(&raw, peer)?,
         None => parse_bind(&DEFAULT_PORT.to_string(), peer)?,
     };
-    Ok(Command::Run(Config { peer, bind, jitter_frames, send_system, send_mic }))
+    Ok(Command::Run(Config {
+        peer,
+        bind,
+        jitter_frames,
+        send_system,
+        send_mic,
+    }))
 }
 
 #[cfg(test)]
@@ -108,7 +120,17 @@ mod tests {
 
     #[test]
     fn parses_all_options() {
-        let config = run(&["--bind", "5000", "--peer", "10.0.0.2:6000", "--jitter", "5", "--no-system", "--no-mic"]).unwrap();
+        let config = run(&[
+            "--bind",
+            "5000",
+            "--peer",
+            "10.0.0.2:6000",
+            "--jitter",
+            "5",
+            "--no-system",
+            "--no-mic",
+        ])
+        .unwrap();
         assert_eq!(config.bind, "0.0.0.0:5000".parse().unwrap());
         assert_eq!(config.jitter_frames, 5);
         assert!(!config.send_system && !config.send_mic);
@@ -130,8 +152,16 @@ mod tests {
     fn reports_errors() {
         assert_eq!(run(&[]).unwrap_err(), "--peer is required");
         assert_eq!(run(&["--peer"]).unwrap_err(), "--peer needs a value");
-        assert!(run(&["--peer", "127.0.0.1:1", "--jitter", "0"]).unwrap_err().contains("1-32"));
-        assert!(run(&["--peer", "127.0.0.1:1", "--bind", "nope"]).unwrap_err().contains("--bind"));
+        assert!(
+            run(&["--peer", "127.0.0.1:1", "--jitter", "0"])
+                .unwrap_err()
+                .contains("1-32")
+        );
+        assert!(
+            run(&["--peer", "127.0.0.1:1", "--bind", "nope"])
+                .unwrap_err()
+                .contains("--bind")
+        );
         assert!(run(&["--frobnicate"]).unwrap_err().contains("unknown"));
     }
 

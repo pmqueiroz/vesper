@@ -24,11 +24,17 @@ impl Encoder {
         inner.bitrate_bps = bitrate;
         inner.use_inband_fec = true;
         inner.packet_loss_perc = 5;
-        Ok(Self { inner, packet: [0; MAX_PACKET] })
+        Ok(Self {
+            inner,
+            packet: [0; MAX_PACKET],
+        })
     }
 
     pub fn encode(&mut self, frame: &[f32; FRAME_LEN]) -> io::Result<&[u8]> {
-        let len = self.inner.encode(frame, FRAME_SAMPLES, &mut self.packet).map_err(codec_error)?;
+        let len = self
+            .inner
+            .encode(frame, FRAME_SAMPLES, &mut self.packet)
+            .map_err(codec_error)?;
         Ok(&self.packet[..len])
     }
 }
@@ -39,7 +45,9 @@ pub struct Decoder {
 
 impl Decoder {
     pub fn new() -> io::Result<Self> {
-        Ok(Self { inner: OpusDecoder::new(SAMPLE_RATE as i32, CHANNELS).map_err(codec_error)? })
+        Ok(Self {
+            inner: OpusDecoder::new(SAMPLE_RATE as i32, CHANNELS).map_err(codec_error)?,
+        })
     }
 
     pub fn decode(&mut self, packet: Option<&[u8]>, out: &mut [f32; FRAME_LEN]) {
@@ -83,7 +91,10 @@ mod tests {
             }
             let expected = energy(&tone(9));
             let actual = energy(&out);
-            assert!((actual - expected).abs() < expected * 0.3, "{stream:?}: {actual} vs {expected}");
+            assert!(
+                (actual - expected).abs() < expected * 0.3,
+                "{stream:?}: {actual} vs {expected}"
+            );
         }
     }
 

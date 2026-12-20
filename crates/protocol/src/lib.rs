@@ -108,7 +108,12 @@ impl<'a> Packet<'a> {
 
 impl AudioPacket {
     pub fn as_packet(&self) -> Packet<'_> {
-        Packet { seq: self.seq, timestamp: self.timestamp, stream_id: self.stream_id, payload: &self.payload }
+        Packet {
+            seq: self.seq,
+            timestamp: self.timestamp,
+            stream_id: self.stream_id,
+            payload: &self.payload,
+        }
     }
 
     pub fn encoded_len(&self) -> usize {
@@ -131,7 +136,12 @@ impl AudioPacket {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
         let packet = Packet::parse(bytes)?;
-        Ok(Self { seq: packet.seq, timestamp: packet.timestamp, stream_id: packet.stream_id, payload: packet.payload.to_vec() })
+        Ok(Self {
+            seq: packet.seq,
+            timestamp: packet.timestamp,
+            stream_id: packet.stream_id,
+            payload: packet.payload.to_vec(),
+        })
     }
 }
 
@@ -156,7 +166,10 @@ mod tests {
 
     #[test]
     fn round_trips_empty_payload() {
-        let packet = AudioPacket { payload: Vec::new(), ..sample() };
+        let packet = AudioPacket {
+            payload: Vec::new(),
+            ..sample()
+        };
         let bytes = packet.encode();
         assert_eq!(bytes.len(), HEADER_LEN);
         assert_eq!(AudioPacket::decode(&bytes), Ok(packet));
@@ -176,7 +189,10 @@ mod tests {
     #[test]
     fn rejects_truncated_header() {
         let bytes = sample().encode();
-        assert_eq!(AudioPacket::decode(&bytes[..HEADER_LEN - 1]), Err(DecodeError::Truncated));
+        assert_eq!(
+            AudioPacket::decode(&bytes[..HEADER_LEN - 1]),
+            Err(DecodeError::Truncated)
+        );
     }
 
     #[test]
@@ -190,7 +206,10 @@ mod tests {
     fn rejects_other_versions() {
         let mut bytes = sample().encode();
         bytes[2] = VERSION + 1;
-        assert_eq!(AudioPacket::decode(&bytes), Err(DecodeError::UnsupportedVersion(VERSION + 1)));
+        assert_eq!(
+            AudioPacket::decode(&bytes),
+            Err(DecodeError::UnsupportedVersion(VERSION + 1))
+        );
     }
 
     #[test]
@@ -198,7 +217,10 @@ mod tests {
         for id in StreamId::ALL {
             assert_eq!(StreamId::try_from(u8::from(id)), Ok(id));
         }
-        let packet = AudioPacket { stream_id: StreamId::Mic.into(), ..sample() };
+        let packet = AudioPacket {
+            stream_id: StreamId::Mic.into(),
+            ..sample()
+        };
         assert_eq!(packet.stream(), Ok(StreamId::Mic));
         assert_eq!(sample().stream(), Err(DecodeError::UnknownStream(7)));
     }

@@ -6,8 +6,18 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
 
 const IID_IUNKNOWN: Guid = Guid(0x00000000, 0x0000, 0x0000, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
-const IID_IAGILE_OBJECT: Guid = Guid(0x94EA2B94, 0xE9CC, 0x49E0, [0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90]);
-const IID_COMPLETION_HANDLER: Guid = Guid(0x41D949AB, 0x9862, 0x444A, [0x80, 0xF6, 0xC2, 0x61, 0x33, 0x4D, 0xA5, 0xEB]);
+const IID_IAGILE_OBJECT: Guid = Guid(
+    0x94EA2B94,
+    0xE9CC,
+    0x49E0,
+    [0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90],
+);
+const IID_COMPLETION_HANDLER: Guid = Guid(
+    0x41D949AB,
+    0x9862,
+    0x444A,
+    [0x80, 0xF6, 0xC2, 0x61, 0x33, 0x4D, 0xA5, 0xEB],
+);
 const E_NOINTERFACE: HResult = 0x8000_4002_u32 as i32;
 const VT_BLOB: u16 = 65;
 const AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK: u32 = 1;
@@ -54,7 +64,10 @@ fn same(a: &Guid, b: &Guid) -> bool {
 
 unsafe extern "system" fn query_interface(this: *mut c_void, iid: *const Guid, out: *mut *mut c_void) -> HResult {
     let iid = unsafe { &*iid };
-    if [IID_IUNKNOWN, IID_IAGILE_OBJECT, IID_COMPLETION_HANDLER].iter().any(|known| same(known, iid)) {
+    if [IID_IUNKNOWN, IID_IAGILE_OBJECT, IID_COMPLETION_HANDLER]
+        .iter()
+        .any(|known| same(known, iid))
+    {
         unsafe {
             add_ref(this);
             *out = this;
@@ -67,11 +80,17 @@ unsafe extern "system" fn query_interface(this: *mut c_void, iid: *const Guid, o
 }
 
 unsafe extern "system" fn add_ref(this: *mut c_void) -> u32 {
-    unsafe { &*(this as *const Handler) }.refs.fetch_add(1, Ordering::AcqRel) + 1
+    unsafe { &*(this as *const Handler) }
+        .refs
+        .fetch_add(1, Ordering::AcqRel)
+        + 1
 }
 
 unsafe extern "system" fn release(this: *mut c_void) -> u32 {
-    let remaining = unsafe { &*(this as *const Handler) }.refs.fetch_sub(1, Ordering::AcqRel) - 1;
+    let remaining = unsafe { &*(this as *const Handler) }
+        .refs
+        .fetch_sub(1, Ordering::AcqRel)
+        - 1;
     if remaining == 0 {
         drop(unsafe { Box::from_raw(this as *mut Handler) });
     }
@@ -85,8 +104,14 @@ unsafe extern "system" fn activate_completed(this: *mut c_void, _operation: *mut
     0
 }
 
-static HANDLER_VTBL: HandlerVtbl =
-    HandlerVtbl { unknown: IUnknownVtbl { query_interface, add_ref, release }, activate_completed };
+static HANDLER_VTBL: HandlerVtbl = HandlerVtbl {
+    unknown: IUnknownVtbl {
+        query_interface,
+        add_ref,
+        release,
+    },
+    activate_completed,
+};
 
 #[link(name = "mmdevapi", kind = "raw-dylib")]
 unsafe extern "system" {
@@ -122,7 +147,13 @@ pub fn process_loopback_client() -> io::Result<Com<IAudioClientVtbl>> {
 
     let mut raw_operation = null_mut();
     let hr = unsafe {
-        ActivateAudioInterfaceAsync(path.as_ptr(), &IID_IAUDIO_CLIENT, &blob, handler.cast(), &mut raw_operation)
+        ActivateAudioInterfaceAsync(
+            path.as_ptr(),
+            &IID_IAUDIO_CLIENT,
+            &blob,
+            handler.cast(),
+            &mut raw_operation,
+        )
     };
     check(hr, "ActivateAudioInterfaceAsync")?;
     let operation: Com<AsyncOperationVtbl> = unsafe { Com::from_raw(raw_operation)? };

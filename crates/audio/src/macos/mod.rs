@@ -3,7 +3,9 @@ mod queue;
 
 use crate::ring::{RingCapture, RingPlayback, attach_driver_ring};
 use crate::{AudioBackend, CaptureStream, PlaybackStream, Sink, Source};
-use ffi::{CFString, DEFAULT_INPUT_DEVICE, DEFAULT_OUTPUT_DEVICE, DEFAULT_SYSTEM_OUTPUT_DEVICE, default_device, device_uid};
+use ffi::{
+    CFString, DEFAULT_INPUT_DEVICE, DEFAULT_OUTPUT_DEVICE, DEFAULT_SYSTEM_OUTPUT_DEVICE, default_device, device_uid,
+};
 use queue::{QueueCapture, QueuePlayback};
 use shm::devices::{MIC_DEVICE_UID, MIC_RING, RING_CAPACITY, SPEAKER_DEVICE_UID, SPEAKER_RING};
 use std::io;
@@ -37,7 +39,10 @@ fn physical_input() -> io::Result<CFString> {
 impl AudioBackend for CoreAudioBackend {
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>> {
         match source {
-            Source::System => Ok(Box::new(RingCapture::new(attach_driver_ring(SPEAKER_RING, RING_CAPACITY)?)?)),
+            Source::System => Ok(Box::new(RingCapture::new(attach_driver_ring(
+                SPEAKER_RING,
+                RING_CAPACITY,
+            )?)?)),
             Source::Mic => Ok(Box::new(QueueCapture::open(&physical_input()?)?)),
         }
     }
@@ -45,7 +50,10 @@ impl AudioBackend for CoreAudioBackend {
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>> {
         match sink {
             Sink::Speaker => Ok(Box::new(QueuePlayback::open(&physical_output()?)?)),
-            Sink::VirtualMic => Ok(Box::new(RingPlayback::new(attach_driver_ring(MIC_RING, RING_CAPACITY)?)?)),
+            Sink::VirtualMic => Ok(Box::new(RingPlayback::new(attach_driver_ring(
+                MIC_RING,
+                RING_CAPACITY,
+            )?)?)),
         }
     }
 }

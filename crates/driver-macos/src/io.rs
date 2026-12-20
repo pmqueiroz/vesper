@@ -56,7 +56,11 @@ pub struct Clock {
 
 impl Clock {
     pub const fn new() -> Self {
-        Self { anchor: AtomicU64::new(0), periods: AtomicU64::new(0), clients: AtomicU32::new(0) }
+        Self {
+            anchor: AtomicU64::new(0),
+            periods: AtomicU64::new(0),
+            clients: AtomicU32::new(0),
+        }
     }
 
     pub fn start(&self, now: u64) {
@@ -67,7 +71,9 @@ impl Clock {
     }
 
     pub fn stop(&self) {
-        let _ = self.clients.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+        let _ = self
+            .clients
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
     }
 
     pub fn is_running(&self) -> bool {
@@ -82,7 +88,10 @@ impl Clock {
             periods += 1;
             self.periods.store(periods, Ordering::Relaxed);
         }
-        (periods as f64 * ZERO_TIMESTAMP_PERIOD as f64, anchor + (periods as f64 * ticks_per_period) as u64)
+        (
+            periods as f64 * ZERO_TIMESTAMP_PERIOD as f64,
+            anchor + (periods as f64 * ticks_per_period) as u64,
+        )
     }
 }
 
@@ -105,9 +114,14 @@ impl Rings {
         let speaker_region = open_ring(speaker_name, RING_CAPACITY)?;
         let mic_region = open_ring(mic_name, RING_CAPACITY)?;
         let attach_error = |e| std::io::Error::other(e);
-        let speaker = unsafe { Producer::attach(speaker_region.as_mut_ptr(), speaker_region.len()) }.map_err(attach_error)?;
+        let speaker =
+            unsafe { Producer::attach(speaker_region.as_mut_ptr(), speaker_region.len()) }.map_err(attach_error)?;
         let mic = unsafe { Consumer::attach(mic_region.as_mut_ptr(), mic_region.len()) }.map_err(attach_error)?;
-        Ok(Self { speaker: UnsafeCell::new(speaker), mic: UnsafeCell::new(mic), _regions: [speaker_region, mic_region] })
+        Ok(Self {
+            speaker: UnsafeCell::new(speaker),
+            mic: UnsafeCell::new(mic),
+            _regions: [speaker_region, mic_region],
+        })
     }
 
     pub fn transfer(&self, device: u32, operation: u32, buffer: &mut [f32]) {
@@ -170,7 +184,10 @@ pub fn zero_timestamp(device: u32) -> Option<(f64, u64)> {
 }
 
 pub fn will_do(device: u32, operation: u32) -> bool {
-    matches!((device, operation), (SPEAKER, OPERATION_WRITE_MIX) | (MIC, OPERATION_READ_INPUT))
+    matches!(
+        (device, operation),
+        (SPEAKER, OPERATION_WRITE_MIX) | (MIC, OPERATION_READ_INPUT)
+    )
 }
 
 pub fn transfer(device: u32, operation: u32, buffer: &mut [f32]) {

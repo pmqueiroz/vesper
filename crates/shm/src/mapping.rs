@@ -35,11 +35,16 @@ impl SharedRegion {
 fn check_name(name: &str) -> io::Result<()> {
     let valid = !name.is_empty()
         && name.len() <= 30
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_');
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_');
     if valid {
         Ok(())
     } else {
-        Err(io::Error::new(io::ErrorKind::InvalidInput, "shared region name must be 1-30 chars of [A-Za-z0-9._-]"))
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "shared region name must be 1-30 chars of [A-Za-z0-9._-]",
+        ))
     }
 }
 
@@ -130,14 +135,21 @@ impl SharedRegion {
             }
             let size_bytes = stat[sys::ST_SIZE_OFFSET..sys::ST_SIZE_OFFSET + 8].try_into().unwrap();
             if (i64::from_ne_bytes(size_bytes) as usize) < len {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "shared region smaller than requested"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "shared region smaller than requested",
+                ));
             }
         }
         let ptr = unsafe { sys::mmap(std::ptr::null_mut(), len, sys::PROT_READ_WRITE, sys::MAP_SHARED, fd, 0) };
         if ptr as isize == -1 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self { ptr: ptr as *mut u8, len, created })
+        Ok(Self {
+            ptr: ptr as *mut u8,
+            len,
+            created,
+        })
     }
 
     pub fn unlink(name: &str) -> io::Result<()> {
@@ -190,7 +202,13 @@ mod sys {
             size_low: u32,
             name: *const u16,
         ) -> *mut c_void;
-        pub fn MapViewOfFile(mapping: *mut c_void, access: u32, offset_high: u32, offset_low: u32, len: usize) -> *mut c_void;
+        pub fn MapViewOfFile(
+            mapping: *mut c_void,
+            access: u32,
+            offset_high: u32,
+            offset_low: u32,
+            len: usize,
+        ) -> *mut c_void;
         pub fn UnmapViewOfFile(base: *const c_void) -> i32;
         pub fn VirtualQuery(address: *const c_void, info: *mut MemoryBasicInformation, len: usize) -> usize;
         pub fn CloseHandle(handle: *mut c_void) -> i32;
@@ -224,11 +242,19 @@ impl SharedRegion {
             unsafe { sys::CloseHandle(handle) };
             return Err(err);
         }
-        let region = Self { ptr: ptr as *mut u8, len, created, handle };
+        let region = Self {
+            ptr: ptr as *mut u8,
+            len,
+            created,
+            handle,
+        };
         let mut info = std::mem::MaybeUninit::<sys::MemoryBasicInformation>::zeroed();
         unsafe { sys::VirtualQuery(ptr, info.as_mut_ptr(), size_of::<sys::MemoryBasicInformation>()) };
         if unsafe { info.assume_init() }.region_size < len {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "shared region smaller than requested"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "shared region smaller than requested",
+            ));
         }
         Ok(region)
     }

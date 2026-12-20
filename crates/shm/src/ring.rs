@@ -213,7 +213,9 @@ pub struct LocalRegion {
 unsafe impl Send for LocalRegion {}
 unsafe impl Sync for LocalRegion {}
 
-pub fn local(capacity: usize) -> Result<(Producer<'static>, Consumer<'static>, std::sync::Arc<LocalRegion>), RingError> {
+pub fn local(
+    capacity: usize,
+) -> Result<(Producer<'static>, Consumer<'static>, std::sync::Arc<LocalRegion>), RingError> {
     let mut lines = vec![Line([0; 64]); region_len(capacity).div_ceil(64)].into_boxed_slice();
     let len = lines.len() * 64;
     let ptr = lines.as_mut_ptr() as *mut u8;

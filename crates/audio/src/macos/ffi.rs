@@ -104,18 +104,33 @@ unsafe extern "C" {
 }
 
 pub fn check(status: OSStatus, what: &str) -> io::Result<()> {
-    if status == 0 { Ok(()) } else { Err(io::Error::other(format!("{what} failed: OSStatus {status}"))) }
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("{what} failed: OSStatus {status}")))
+    }
 }
 
 pub fn global(selector: u32) -> PropertyAddress {
-    PropertyAddress { selector, scope: SCOPE_GLOBAL, element: 0 }
+    PropertyAddress {
+        selector,
+        scope: SCOPE_GLOBAL,
+        element: 0,
+    }
 }
 
 pub fn default_device(selector: u32) -> io::Result<u32> {
     let mut device = 0u32;
     let mut size = size_of::<u32>() as u32;
     let status = unsafe {
-        AudioObjectGetPropertyData(SYSTEM_OBJECT, &global(selector), 0, std::ptr::null(), &mut size, (&raw mut device).cast())
+        AudioObjectGetPropertyData(
+            SYSTEM_OBJECT,
+            &global(selector),
+            0,
+            std::ptr::null(),
+            &mut size,
+            (&raw mut device).cast(),
+        )
     };
     check(status, "AudioObjectGetPropertyData(default device)")?;
     Ok(device)
@@ -134,10 +149,20 @@ impl Drop for CFString {
 impl CFString {
     pub fn to_string_lossy(&self) -> String {
         let mut buffer = [0 as c_char; 256];
-        if unsafe { CFStringGetCString(self.0, buffer.as_mut_ptr(), buffer.len() as isize, CF_STRING_ENCODING_UTF8) } == 0 {
+        if unsafe {
+            CFStringGetCString(
+                self.0,
+                buffer.as_mut_ptr(),
+                buffer.len() as isize,
+                CF_STRING_ENCODING_UTF8,
+            )
+        } == 0
+        {
             return String::new();
         }
-        unsafe { std::ffi::CStr::from_ptr(buffer.as_ptr()) }.to_string_lossy().into_owned()
+        unsafe { std::ffi::CStr::from_ptr(buffer.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
@@ -145,7 +170,14 @@ pub fn device_uid(device: u32) -> io::Result<CFString> {
     let mut uid: CFTypeRef = std::ptr::null();
     let mut size = size_of::<CFTypeRef>() as u32;
     let status = unsafe {
-        AudioObjectGetPropertyData(device, &global(DEVICE_UID), 0, std::ptr::null(), &mut size, (&raw mut uid).cast())
+        AudioObjectGetPropertyData(
+            device,
+            &global(DEVICE_UID),
+            0,
+            std::ptr::null(),
+            &mut size,
+            (&raw mut uid).cast(),
+        )
     };
     check(status, "AudioObjectGetPropertyData(device UID)")?;
     Ok(CFString(uid))

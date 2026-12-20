@@ -11,7 +11,10 @@ pub fn attach_driver_ring(name: &str, capacity: usize) -> io::Result<SharedRegio
     if region.created() {
         drop(region);
         SharedRegion::unlink(name)?;
-        return Err(io::Error::new(io::ErrorKind::NotFound, format!("ring {name} not found: is the vesper driver installed?")));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("ring {name} not found: is the vesper driver installed?"),
+        ));
     }
     Ok(region)
 }
@@ -25,7 +28,11 @@ pub struct RingCapture {
 impl RingCapture {
     pub fn new(region: SharedRegion) -> io::Result<Self> {
         let consumer = unsafe { Consumer::attach(region.as_mut_ptr(), region.len()) }.map_err(io::Error::other)?;
-        Ok(Self { consumer, _region: region, last_frame: Instant::now() })
+        Ok(Self {
+            consumer,
+            _region: region,
+            last_frame: Instant::now(),
+        })
     }
 }
 
@@ -57,7 +64,11 @@ pub struct RingPlayback {
 impl RingPlayback {
     pub fn new(region: SharedRegion) -> io::Result<Self> {
         let producer = unsafe { Producer::attach(region.as_mut_ptr(), region.len()) }.map_err(io::Error::other)?;
-        Ok(Self { producer, _region: region, next: None })
+        Ok(Self {
+            producer,
+            _region: region,
+            next: None,
+        })
     }
 }
 
@@ -86,7 +97,10 @@ mod tests {
     fn attach_requires_an_existing_driver_ring() {
         let name = ring("absent");
         SharedRegion::unlink(&name).unwrap();
-        assert_eq!(attach_driver_ring(&name, 1024).err().unwrap().kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            attach_driver_ring(&name, 1024).err().unwrap().kind(),
+            io::ErrorKind::NotFound
+        );
         let driver = open_ring(&name, 1024).unwrap();
         assert!(attach_driver_ring(&name, 1024).is_ok());
         drop(driver);
@@ -99,7 +113,8 @@ mod tests {
         SharedRegion::unlink(&name).unwrap();
         let capacity = 1 << 14;
         let driver = open_ring(&name, capacity).unwrap();
-        let mut playback = RingPlayback::new(SharedRegion::open_or_create(&name, region_len(capacity)).unwrap()).unwrap();
+        let mut playback =
+            RingPlayback::new(SharedRegion::open_or_create(&name, region_len(capacity)).unwrap()).unwrap();
         let mut capture = RingCapture::new(SharedRegion::open_or_create(&name, region_len(capacity)).unwrap()).unwrap();
         playback.write_frame(&[0.5; FRAME_LEN]).unwrap();
         let mut frame = [0.0; FRAME_LEN];

@@ -46,16 +46,27 @@ impl Queue {
     fn prime(&self, fill: impl Fn(*mut AudioQueueBuffer)) -> io::Result<()> {
         for _ in 0..BUFFERS {
             let mut buffer = std::ptr::null_mut();
-            check(unsafe { AudioQueueAllocateBuffer(self.0, BUFFER_BYTES, &mut buffer) }, "AudioQueueAllocateBuffer")?;
+            check(
+                unsafe { AudioQueueAllocateBuffer(self.0, BUFFER_BYTES, &mut buffer) },
+                "AudioQueueAllocateBuffer",
+            )?;
             fill(buffer);
-            check(unsafe { AudioQueueEnqueueBuffer(self.0, buffer, 0, std::ptr::null()) }, "AudioQueueEnqueueBuffer")?;
+            check(
+                unsafe { AudioQueueEnqueueBuffer(self.0, buffer, 0, std::ptr::null()) },
+                "AudioQueueEnqueueBuffer",
+            )?;
         }
         Ok(())
     }
 
     fn set_device(&self, uid: &CFString) -> io::Result<()> {
         let status = unsafe {
-            AudioQueueSetProperty(self.0, QUEUE_CURRENT_DEVICE, (&raw const uid.0).cast(), size_of::<CFTypeRef>() as u32)
+            AudioQueueSetProperty(
+                self.0,
+                QUEUE_CURRENT_DEVICE,
+                (&raw const uid.0).cast(),
+                size_of::<CFTypeRef>() as u32,
+            )
         };
         check(status, "AudioQueueSetProperty(current device)")
     }
@@ -90,7 +101,15 @@ impl QueuePlayback {
         let mut raw = std::ptr::null_mut();
         let user = (&raw mut *consumer).cast();
         let status = unsafe {
-            AudioQueueNewOutput(&format(), on_output, user, std::ptr::null(), std::ptr::null(), 0, &mut raw)
+            AudioQueueNewOutput(
+                &format(),
+                on_output,
+                user,
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                &mut raw,
+            )
         };
         check(status, "AudioQueueNewOutput")?;
         let queue = Queue(raw);
@@ -100,7 +119,12 @@ impl QueuePlayback {
             (*buffer).byte_size = BUFFER_BYTES;
         })?;
         queue.start()?;
-        Ok(Self { _queue: queue, producer, _consumer: consumer, _region: region })
+        Ok(Self {
+            _queue: queue,
+            producer,
+            _consumer: consumer,
+            _region: region,
+        })
     }
 }
 
@@ -143,14 +167,27 @@ impl QueueCapture {
         let mut raw = std::ptr::null_mut();
         let user = (&raw mut *producer).cast();
         let status = unsafe {
-            AudioQueueNewInput(&format(), on_input, user, std::ptr::null(), std::ptr::null(), 0, &mut raw)
+            AudioQueueNewInput(
+                &format(),
+                on_input,
+                user,
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                &mut raw,
+            )
         };
         check(status, "AudioQueueNewInput")?;
         let queue = Queue(raw);
         queue.set_device(device_uid)?;
         queue.prime(|_| {})?;
         queue.start()?;
-        Ok(Self { _queue: queue, consumer, _producer: producer, _region: region })
+        Ok(Self {
+            _queue: queue,
+            consumer,
+            _producer: producer,
+            _region: region,
+        })
     }
 }
 

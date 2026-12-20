@@ -130,7 +130,10 @@ pub const FORMAT: StreamFormat = StreamFormat {
     reserved: 0,
 };
 
-const RATE_RANGE: ValueRange = ValueRange { minimum: SAMPLE_RATE, maximum: SAMPLE_RATE };
+const RATE_RANGE: ValueRange = ValueRange {
+    minimum: SAMPLE_RATE,
+    maximum: SAMPLE_RATE,
+};
 
 fn bytes_of<T: Copy>(value: &T) -> &[u8] {
     unsafe { std::slice::from_raw_parts((value as *const T).cast(), size_of::<T>()) }
@@ -163,7 +166,10 @@ impl Value {
             Value::Str(s) => whole(&make_string(s).to_ne_bytes(), out),
             Value::Format => whole(bytes_of(&FORMAT), out),
             Value::RangedFormats => {
-                let ranged = RangedFormat { format: FORMAT, range: RATE_RANGE };
+                let ranged = RangedFormat {
+                    format: FORMAT,
+                    range: RATE_RANGE,
+                };
                 Ok(whole(bytes_of(&ranged), out).unwrap_or(0))
             }
             Value::SampleRateRanges => Ok(whole(bytes_of(&RATE_RANGE), out).unwrap_or(0)),
@@ -215,7 +221,10 @@ pub fn stream_device(id: u32) -> Option<&'static Device> {
 }
 
 pub fn device_for_uid(uid: &str) -> u32 {
-    DEVICES.iter().find(|device| device.uid == uid).map_or(UNKNOWN, |device| device.id)
+    DEVICES
+        .iter()
+        .find(|device| device.uid == uid)
+        .map_or(UNKNOWN, |device| device.id)
 }
 
 pub fn is_object(id: u32) -> bool {
@@ -252,9 +261,11 @@ pub fn property(object: u32, address: &PropertyAddress, uid_qualifier: Option<&s
             CLOCK_DOMAIN | LATENCY | SAFETY_OFFSET | IS_HIDDEN | CAN_BE_DEFAULT_SYSTEM => Some(Value::U32(0)),
             IS_ALIVE | CAN_BE_DEFAULT => Some(Value::U32(1)),
             IS_RUNNING => Some(Value::U32(running as u32)),
-            OWNED_OBJECTS | STREAMS => {
-                Some(Value::U32s(if streams_in_scope { vec![device.stream] } else { Vec::new() }))
-            }
+            OWNED_OBJECTS | STREAMS => Some(Value::U32s(if streams_in_scope {
+                vec![device.stream]
+            } else {
+                Vec::new()
+            })),
             CONTROL_LIST => Some(Value::U32s(Vec::new())),
             NOMINAL_SAMPLE_RATE => Some(Value::F64(SAMPLE_RATE)),
             AVAILABLE_SAMPLE_RATES => Some(Value::SampleRateRanges),
@@ -288,7 +299,11 @@ mod tests {
     use super::*;
 
     fn address(selector: u32, scope: u32) -> PropertyAddress {
-        PropertyAddress { selector, scope, element: 0 }
+        PropertyAddress {
+            selector,
+            scope,
+            element: 0,
+        }
     }
 
     fn get(object: u32, selector: u32) -> Option<Value> {
@@ -305,11 +320,17 @@ mod tests {
 
     #[test]
     fn object_tree_is_consistent() {
-        assert_eq!(get(PLUGIN, selector::DEVICE_LIST), Some(Value::U32s(vec![SPEAKER, MIC])));
+        assert_eq!(
+            get(PLUGIN, selector::DEVICE_LIST),
+            Some(Value::U32s(vec![SPEAKER, MIC]))
+        );
         for device in &DEVICES {
             assert_eq!(get(device.id, selector::OWNER), Some(Value::U32(PLUGIN)));
             assert_eq!(get(device.stream, selector::OWNER), Some(Value::U32(device.id)));
-            assert_eq!(get(device.id, selector::STREAMS), Some(Value::U32s(vec![device.stream])));
+            assert_eq!(
+                get(device.id, selector::STREAMS),
+                Some(Value::U32s(vec![device.stream]))
+            );
         }
         assert!(!is_object(99));
         assert_eq!(get(99, selector::CLASS), None);
@@ -328,8 +349,14 @@ mod tests {
     #[test]
     fn translates_uids() {
         let translate = address(selector::TRANSLATE_UID_TO_DEVICE, SCOPE_GLOBAL);
-        assert_eq!(property(PLUGIN, &translate, Some(MIC_UID), false), Some(Value::U32(MIC)));
-        assert_eq!(property(PLUGIN, &translate, Some("nope"), false), Some(Value::U32(UNKNOWN)));
+        assert_eq!(
+            property(PLUGIN, &translate, Some(MIC_UID), false),
+            Some(Value::U32(MIC))
+        );
+        assert_eq!(
+            property(PLUGIN, &translate, Some("nope"), false),
+            Some(Value::U32(UNKNOWN))
+        );
     }
 
     #[test]
@@ -343,9 +370,15 @@ mod tests {
         let no_strings = |_: &str| 0xABCD;
         let mut out = [0u8; 64];
         assert_eq!(Value::U32(7).write(&mut out, &no_strings), Ok(4));
-        assert_eq!(Value::U32(7).write(&mut out[..3], &no_strings), Err(status::BAD_PROPERTY_SIZE));
+        assert_eq!(
+            Value::U32(7).write(&mut out[..3], &no_strings),
+            Err(status::BAD_PROPERTY_SIZE)
+        );
         assert_eq!(Value::Str("x").write(&mut out, &no_strings), Ok(size_of::<usize>()));
-        assert_eq!(usize::from_ne_bytes(out[..size_of::<usize>()].try_into().unwrap()), 0xABCD);
+        assert_eq!(
+            usize::from_ne_bytes(out[..size_of::<usize>()].try_into().unwrap()),
+            0xABCD
+        );
         assert_eq!(Value::U32s(vec![1, 2, 3]).write(&mut out[..8], &no_strings), Ok(8));
         assert_eq!(Value::Format.write(&mut out, &no_strings), Ok(40));
         assert_eq!(f64::from_ne_bytes(out[..8].try_into().unwrap()), SAMPLE_RATE);

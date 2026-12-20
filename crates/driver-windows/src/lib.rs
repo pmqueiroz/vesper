@@ -14,7 +14,10 @@ impl MicFeed {
     pub fn open() -> io::Result<Self> {
         let region = open_ring(MIC_RING, RING_CAPACITY)?;
         let consumer = unsafe { Consumer::attach(region.as_mut_ptr(), region.len()) }.map_err(io::Error::other)?;
-        Ok(Self { consumer, _region: region })
+        Ok(Self {
+            consumer,
+            _region: region,
+        })
     }
 
     pub fn read(&mut self, out: &mut [f32]) -> usize {

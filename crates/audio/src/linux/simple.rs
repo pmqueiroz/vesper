@@ -94,7 +94,11 @@ pub enum Direction {
 impl SimpleStream {
     pub fn open(direction: Direction, device: Option<&str>, stream_name: &str) -> io::Result<Self> {
         let api = SimpleApi::get()?;
-        let spec = SampleSpec { format: PA_SAMPLE_FLOAT32NE, rate: SAMPLE_RATE, channels: CHANNELS as u8 };
+        let spec = SampleSpec {
+            format: PA_SAMPLE_FLOAT32NE,
+            rate: SAMPLE_RATE,
+            channels: CHANNELS as u8,
+        };
         let attr = BufferAttr {
             maxlength: u32::MAX,
             tlength: FRAME_BYTES * 2,
@@ -122,7 +126,11 @@ impl SimpleStream {
                 &mut error,
             )
         };
-        if handle.is_null() { Err(api.error(error)) } else { Ok(Self { api, handle }) }
+        if handle.is_null() {
+            Err(api.error(error))
+        } else {
+            Ok(Self { api, handle })
+        }
     }
 }
 

@@ -54,8 +54,16 @@ struct DriverVtbl {
         *mut u32,
         *mut c_void,
     ) -> OSStatus,
-    set_property_data:
-        unsafe extern "C" fn(Driver, u32, i32, *const PropertyAddress, u32, *const c_void, u32, *const c_void) -> OSStatus,
+    set_property_data: unsafe extern "C" fn(
+        Driver,
+        u32,
+        i32,
+        *const PropertyAddress,
+        u32,
+        *const c_void,
+        u32,
+        *const c_void,
+    ) -> OSStatus,
     start_io: unsafe extern "C" fn(Driver, u32, u32) -> OSStatus,
     stop_io: unsafe extern "C" fn(Driver, u32, u32) -> OSStatus,
     get_zero_timestamp: unsafe extern "C" fn(Driver, u32, u32, *mut f64, *mut u64, *mut u64) -> OSStatus,
@@ -175,10 +183,22 @@ fn qualifier_uid(size: u32, data: *const c_void) -> Option<String> {
         return None;
     }
     let mut buffer = [0 as c_char; 256];
-    if unsafe { CFStringGetCString(text, buffer.as_mut_ptr(), buffer.len() as isize, CF_STRING_ENCODING_UTF8) } == 0 {
+    if unsafe {
+        CFStringGetCString(
+            text,
+            buffer.as_mut_ptr(),
+            buffer.len() as isize,
+            CF_STRING_ENCODING_UTF8,
+        )
+    } == 0
+    {
         return None;
     }
-    Some(unsafe { std::ffi::CStr::from_ptr(buffer.as_ptr()) }.to_string_lossy().into_owned())
+    Some(
+        unsafe { std::ffi::CStr::from_ptr(buffer.as_ptr()) }
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 fn lookup(object: u32, address: *const PropertyAddress, qualifier: Option<String>) -> Result<objects::Value, OSStatus> {

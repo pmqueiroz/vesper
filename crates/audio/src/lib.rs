@@ -48,5 +48,8 @@ pub fn platform_backend() -> io::Result<Box<dyn AudioBackend>> {
     #[cfg(windows)]
     return Ok(Box::new(windows::WasapiBackend::new()?));
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-    return Err(io::Error::new(io::ErrorKind::Unsupported, "no audio backend for this platform"));
+    return Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no audio backend for this platform",
+    ));
 }

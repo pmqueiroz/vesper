@@ -46,15 +46,21 @@ impl Client {
             Endpoint::Speaker | Endpoint::SpeakerLoopback => E_RENDER,
         };
         let mut raw = null_mut();
-        let hr = unsafe { (enumerator.vtbl().get_default_audio_endpoint)(enumerator.as_raw(), flow, E_CONSOLE, &mut raw) };
+        let hr =
+            unsafe { (enumerator.vtbl().get_default_audio_endpoint)(enumerator.as_raw(), flow, E_CONSOLE, &mut raw) };
         check(hr, "GetDefaultAudioEndpoint")?;
         let device: Com<IMMDeviceVtbl> = unsafe { Com::from_raw(raw)? };
 
         let mut raw = null_mut();
-        let hr = unsafe { (device.vtbl().activate)(device.as_raw(), &IID_IAUDIO_CLIENT, CLSCTX_ALL, null_mut(), &mut raw) };
+        let hr =
+            unsafe { (device.vtbl().activate)(device.as_raw(), &IID_IAUDIO_CLIENT, CLSCTX_ALL, null_mut(), &mut raw) };
         check(hr, "IMMDevice::Activate")?;
         let client: Com<IAudioClientVtbl> = unsafe { Com::from_raw(raw)? };
-        let loopback = if matches!(endpoint, Endpoint::SpeakerLoopback) { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 };
+        let loopback = if matches!(endpoint, Endpoint::SpeakerLoopback) {
+            AUDCLNT_STREAMFLAGS_LOOPBACK
+        } else {
+            0
+        };
         Self::initialize(client, loopback)
     }
 
@@ -62,7 +68,15 @@ impl Client {
         let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | extra_flags;
         let format = stream_format();
         let hr = unsafe {
-            (client.vtbl().initialize)(client.as_raw(), AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_HNS, 0, &format, std::ptr::null())
+            (client.vtbl().initialize)(
+                client.as_raw(),
+                AUDCLNT_SHAREMODE_SHARED,
+                flags,
+                BUFFER_HNS,
+                0,
+                &format,
+                std::ptr::null(),
+            )
         };
         check(hr, "IAudioClient::Initialize")?;
         Ok(Self { client })
@@ -70,18 +84,27 @@ impl Client {
 
     fn buffer_frames(&self) -> io::Result<u32> {
         let mut frames = 0;
-        check(unsafe { (self.client.vtbl().get_buffer_size)(self.client.as_raw(), &mut frames) }, "GetBufferSize")?;
+        check(
+            unsafe { (self.client.vtbl().get_buffer_size)(self.client.as_raw(), &mut frames) },
+            "GetBufferSize",
+        )?;
         Ok(frames)
     }
 
     fn service<V>(&self, iid: &Guid) -> io::Result<Com<V>> {
         let mut raw = null_mut();
-        check(unsafe { (self.client.vtbl().get_service)(self.client.as_raw(), iid, &mut raw) }, "GetService")?;
+        check(
+            unsafe { (self.client.vtbl().get_service)(self.client.as_raw(), iid, &mut raw) },
+            "GetService",
+        )?;
         unsafe { Com::from_raw(raw) }
     }
 
     fn start(&self) -> io::Result<()> {
-        check(unsafe { (self.client.vtbl().start)(self.client.as_raw()) }, "IAudioClient::Start")
+        check(
+            unsafe { (self.client.vtbl().start)(self.client.as_raw()) },
+            "IAudioClient::Start",
+        )
     }
 }
 
@@ -106,7 +129,11 @@ impl WasapiPlayback {
         }
         let render = client.service(&IID_IAUDIO_RENDER_CLIENT)?;
         client.start()?;
-        Ok(Self { render, client, buffer_frames })
+        Ok(Self {
+            render,
+            client,
+            buffer_frames,
+        })
     }
 }
 
@@ -115,7 +142,10 @@ impl PlaybackStream for WasapiPlayback {
         let client = &self.client.client;
         loop {
             let mut padding = 0;
-            check(unsafe { (client.vtbl().get_current_padding)(client.as_raw(), &mut padding) }, "GetCurrentPadding")?;
+            check(
+                unsafe { (client.vtbl().get_current_padding)(client.as_raw(), &mut padding) },
+                "GetCurrentPadding",
+            )?;
             if self.buffer_frames - padding >= FRAME_SAMPLES as u32 {
                 break;
             }
@@ -123,9 +153,15 @@ impl PlaybackStream for WasapiPlayback {
         }
         let mut data = null_mut();
         let render = self.render.vtbl();
-        check(unsafe { (render.get_buffer)(self.render.as_raw(), FRAME_SAMPLES as u32, &mut data) }, "GetBuffer")?;
+        check(
+            unsafe { (render.get_buffer)(self.render.as_raw(), FRAME_SAMPLES as u32, &mut data) },
+            "GetBuffer",
+        )?;
         unsafe { std::ptr::copy_nonoverlapping(frame.as_ptr(), data as *mut f32, FRAME_LEN) };
-        check(unsafe { (render.release_buffer)(self.render.as_raw(), FRAME_SAMPLES as u32, 0) }, "ReleaseBuffer")
+        check(
+            unsafe { (render.release_buffer)(self.render.as_raw(), FRAME_SAMPLES as u32, 0) },
+            "ReleaseBuffer",
+        )
     }
 }
 
@@ -157,7 +193,10 @@ impl WasapiCapture {
         let raw = self.capture.as_raw();
         loop {
             let mut next = 0;
-            check(unsafe { (vtbl.get_next_packet_size)(raw, &mut next) }, "GetNextPacketSize")?;
+            check(
+                unsafe { (vtbl.get_next_packet_size)(raw, &mut next) },
+                "GetNextPacketSize",
+            )?;
             if next == 0 {
                 return Ok(());
             }
@@ -168,9 +207,13 @@ impl WasapiCapture {
             if flags & AUDCLNT_BUFFERFLAGS_SILENT != 0 || data.is_null() {
                 self.staged.resize(self.staged.len() + samples, 0.0);
             } else {
-                self.staged.extend_from_slice(unsafe { std::slice::from_raw_parts(data as *const f32, samples) });
+                self.staged
+                    .extend_from_slice(unsafe { std::slice::from_raw_parts(data as *const f32, samples) });
             }
-            check(unsafe { (vtbl.release_buffer)(raw, frames) }, "IAudioCaptureClient::ReleaseBuffer")?;
+            check(
+                unsafe { (vtbl.release_buffer)(raw, frames) },
+                "IAudioCaptureClient::ReleaseBuffer",
+            )?;
         }
     }
 }

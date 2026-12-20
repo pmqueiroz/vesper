@@ -29,7 +29,10 @@ impl AudioBackend for WasapiBackend {
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>> {
         match sink {
             Sink::Speaker => Ok(Box::new(WasapiPlayback::open()?)),
-            Sink::VirtualMic => Ok(Box::new(RingPlayback::new(attach_driver_ring(MIC_RING, RING_CAPACITY)?)?)),
+            Sink::VirtualMic => Ok(Box::new(RingPlayback::new(attach_driver_ring(
+                MIC_RING,
+                RING_CAPACITY,
+            )?)?)),
         }
     }
 }

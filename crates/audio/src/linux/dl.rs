@@ -27,7 +27,11 @@ unsafe impl Sync for Library {}
 impl Library {
     pub fn open(name: &CStr) -> io::Result<Self> {
         let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
-        if handle.is_null() { Err(last_error(name)) } else { Ok(Self(handle)) }
+        if handle.is_null() {
+            Err(last_error(name))
+        } else {
+            Ok(Self(handle))
+        }
     }
 
     pub unsafe fn get<T: Copy>(&self, symbol: &CStr) -> io::Result<T> {

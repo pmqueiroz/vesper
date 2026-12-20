@@ -29,8 +29,21 @@ fn ahead(seq: u32, of: u32) -> i32 {
 impl JitterBuffer {
     pub fn new(target: usize, capacity: usize) -> Self {
         assert!(target >= 1 && capacity > target * 2);
-        let slots = (0..capacity).map(|_| Slot { seq: 0, filled: false, len: 0, data: [0; MAX_PACKET] }).collect();
-        Self { slots, target, next: None, newest: 0, misses: 0 }
+        let slots = (0..capacity)
+            .map(|_| Slot {
+                seq: 0,
+                filled: false,
+                len: 0,
+                data: [0; MAX_PACKET],
+            })
+            .collect();
+        Self {
+            slots,
+            target,
+            next: None,
+            newest: 0,
+            misses: 0,
+        }
     }
 
     pub fn buffered(&self) -> usize {
@@ -71,7 +84,11 @@ impl JitterBuffer {
     }
 
     fn oldest(&self) -> Option<u32> {
-        self.slots.iter().filter(|slot| slot.filled).map(|slot| slot.seq).min_by_key(|&seq| ahead(seq, self.newest))
+        self.slots
+            .iter()
+            .filter(|slot| slot.filled)
+            .map(|slot| slot.seq)
+            .min_by_key(|&seq| ahead(seq, self.newest))
     }
 
     pub fn pop(&mut self) -> Playout<'_> {
@@ -144,7 +161,10 @@ mod tests {
         jb.push(2, &[3]);
         jb.push(0, &[1]);
         jb.push(1, &[2]);
-        assert_eq!([frame(&mut jb), frame(&mut jb), frame(&mut jb)], [Some(1), Some(2), Some(3)]);
+        assert_eq!(
+            [frame(&mut jb), frame(&mut jb), frame(&mut jb)],
+            [Some(1), Some(2), Some(3)]
+        );
     }
 
     #[test]
@@ -172,7 +192,10 @@ mod tests {
         jb.push(u32::MAX, &[1]);
         jb.push(0, &[2]);
         jb.push(1, &[3]);
-        assert_eq!([frame(&mut jb), frame(&mut jb), frame(&mut jb)], [Some(1), Some(2), Some(3)]);
+        assert_eq!(
+            [frame(&mut jb), frame(&mut jb), frame(&mut jb)],
+            [Some(1), Some(2), Some(3)]
+        );
     }
 
     #[test]

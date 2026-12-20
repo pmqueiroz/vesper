@@ -37,10 +37,17 @@ impl Bridge {
     pub fn start(socket: UdpSocket, config: &Config, backend: &mut dyn AudioBackend) -> io::Result<Self> {
         socket.set_read_timeout(Some(RECV_TIMEOUT))?;
         let shutdown = Arc::new(AtomicBool::new(false));
-        let mut bridge = Self { shutdown: shutdown.clone(), threads: Vec::new() };
+        let mut bridge = Self {
+            shutdown: shutdown.clone(),
+            threads: Vec::new(),
+        };
 
         let sources = [(Source::System, config.send_system), (Source::Mic, config.send_mic)];
-        for source in sources.into_iter().filter(|(_, enabled)| *enabled).map(|(source, _)| source) {
+        for source in sources
+            .into_iter()
+            .filter(|(_, enabled)| *enabled)
+            .map(|(source, _)| source)
+        {
             match backend.open_capture(source) {
                 Ok(capture) => {
                     let sender = Sender::new(capture, socket.try_clone()?, config.peer, source_stream(source))?;
@@ -55,10 +62,15 @@ impl Bridge {
             let sink = stream_sink(stream);
             match backend.open_playback(sink) {
                 Ok(playback) => {
-                    let jitter = Arc::new(Mutex::new(JitterBuffer::new(config.jitter_frames, config.jitter_frames * 4)));
+                    let jitter = Arc::new(Mutex::new(JitterBuffer::new(
+                        config.jitter_frames,
+                        config.jitter_frames * 4,
+                    )));
                     jitters[stream as usize] = Some(jitter.clone());
                     let decoder = Decoder::new()?;
-                    bridge.spawn(format!("play-{sink:?}"), move |stop| playout(playback, decoder, jitter, stop))?;
+                    bridge.spawn(format!("play-{sink:?}"), move |stop| {
+                        playout(playback, decoder, jitter, stop)
+                    })?;
                 }
                 Err(err) => eprintln!("vesper: not playing {sink:?}: {err}"),
             }
@@ -75,7 +87,9 @@ impl Bridge {
         body: impl FnOnce(&AtomicBool) -> io::Result<()> + Send + 'static,
     ) -> io::Result<()> {
         let stop = self.shutdown.clone();
-        let handle = std::thread::Builder::new().name(name.clone()).spawn(move || body(&stop))?;
+        let handle = std::thread::Builder::new()
+            .name(name.clone())
+            .spawn(move || body(&stop))?;
         self.threads.push((name, handle));
         Ok(())
     }
@@ -110,7 +124,13 @@ struct Sender {
 
 impl Sender {
     fn new(capture: Box<dyn CaptureStream>, socket: UdpSocket, peer: SocketAddr, stream: StreamId) -> io::Result<Self> {
-        Ok(Self { capture, socket, peer, stream, encoder: Encoder::new(stream)? })
+        Ok(Self {
+            capture,
+            socket,
+            peer,
+            stream,
+            encoder: Encoder::new(stream)?,
+        })
     }
 
     fn run(mut self, stop: &AtomicBool) -> io::Result<()> {
@@ -122,7 +142,13 @@ impl Sender {
             let payload = self.encoder.encode(&frame)?;
             datagram.clear();
             let timestamp = seq as u64 * FRAME_SAMPLES as u64;
-            Packet { seq, timestamp, stream_id: self.stream.into(), payload }.encode_into(&mut datagram);
+            Packet {
+                seq,
+                timestamp,
+                stream_id: self.stream.into(),
+                payload,
+            }
+            .encode_into(&mut datagram);
             if let Err(err) = self.socket.send_to(&datagram, self.peer)
                 && !is_transient(&err)
             {
@@ -163,7 +189,9 @@ fn receive(
         if from.ip() != peer_ip {
             continue;
         }
-        let Ok(packet) = Packet::parse(&buf[..len]) else { continue };
+        let Ok(packet) = Packet::parse(&buf[..len]) else {
+            continue;
+        };
         let Ok(stream) = packet.stream() else { continue };
         if let Some(jitter) = &jitters[stream as usize] {
             jitter.lock().unwrap().push(packet.seq, packet.payload);

@@ -14,16 +14,20 @@ pub struct PulseBackend {
 impl PulseBackend {
     pub fn new() -> io::Result<Self> {
         simple::SimpleApi::get()?;
-        Ok(Self { _devices: VirtualDevices::create()? })
+        Ok(Self {
+            _devices: VirtualDevices::create()?,
+        })
     }
 }
 
 impl AudioBackend for PulseBackend {
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>> {
         let stream = match source {
-            Source::System => {
-                SimpleStream::open(Direction::Record, Some(&format!("{SPEAKER_SINK}.monitor")), "System Audio")?
-            }
+            Source::System => SimpleStream::open(
+                Direction::Record,
+                Some(&format!("{SPEAKER_SINK}.monitor")),
+                "System Audio",
+            )?,
             Source::Mic => SimpleStream::open(Direction::Record, None, "Microphone")?,
         };
         Ok(Box::new(stream))

@@ -8,15 +8,36 @@ pub type HResult = i32;
 #[derive(Clone, Copy)]
 pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
-pub const CLSID_MM_DEVICE_ENUMERATOR: Guid =
-    Guid(0xBCDE0395, 0xE52F, 0x467C, [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E]);
-pub const IID_IMM_DEVICE_ENUMERATOR: Guid =
-    Guid(0xA95664D2, 0x9614, 0x4F35, [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6]);
-pub const IID_IAUDIO_CLIENT: Guid = Guid(0x1CB9AD4C, 0xDBFA, 0x4C32, [0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2]);
-pub const IID_IAUDIO_RENDER_CLIENT: Guid =
-    Guid(0xF294ACFC, 0x3146, 0x4483, [0xA7, 0xBF, 0xAD, 0xDC, 0xA7, 0xC2, 0x60, 0xE2]);
-pub const IID_IAUDIO_CAPTURE_CLIENT: Guid =
-    Guid(0xC8ADBD64, 0xE71E, 0x48A0, [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17]);
+pub const CLSID_MM_DEVICE_ENUMERATOR: Guid = Guid(
+    0xBCDE0395,
+    0xE52F,
+    0x467C,
+    [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E],
+);
+pub const IID_IMM_DEVICE_ENUMERATOR: Guid = Guid(
+    0xA95664D2,
+    0x9614,
+    0x4F35,
+    [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6],
+);
+pub const IID_IAUDIO_CLIENT: Guid = Guid(
+    0x1CB9AD4C,
+    0xDBFA,
+    0x4C32,
+    [0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2],
+);
+pub const IID_IAUDIO_RENDER_CLIENT: Guid = Guid(
+    0xF294ACFC,
+    0x3146,
+    0x4483,
+    [0xA7, 0xBF, 0xAD, 0xDC, 0xA7, 0xC2, 0x60, 0xE2],
+);
+pub const IID_IAUDIO_CAPTURE_CLIENT: Guid = Guid(
+    0xC8ADBD64,
+    0xE71E,
+    0x48A0,
+    [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17],
+);
 
 pub const CLSCTX_ALL: u32 = 0x17;
 pub const COINIT_MULTITHREADED: u32 = 0;
@@ -74,7 +95,8 @@ pub struct IMMDeviceVtbl {
 #[repr(C)]
 pub struct IAudioClientVtbl {
     pub unknown: IUnknownVtbl,
-    pub initialize: unsafe extern "system" fn(*mut c_void, u32, u32, i64, i64, *const WaveFormatEx, *const Guid) -> HResult,
+    pub initialize:
+        unsafe extern "system" fn(*mut c_void, u32, u32, i64, i64, *const WaveFormatEx, *const Guid) -> HResult,
     pub get_buffer_size: unsafe extern "system" fn(*mut c_void, *mut u32) -> HResult,
     pub get_stream_latency: usize,
     pub get_current_padding: unsafe extern "system" fn(*mut c_void, *mut u32) -> HResult,
@@ -117,7 +139,11 @@ unsafe extern "system" {
 }
 
 pub fn check(hr: HResult, what: &str) -> io::Result<()> {
-    if hr < 0 { Err(io::Error::other(format!("{what} failed: HRESULT 0x{:08X}", hr as u32))) } else { Ok(()) }
+    if hr < 0 {
+        Err(io::Error::other(format!("{what} failed: HRESULT 0x{:08X}", hr as u32)))
+    } else {
+        Ok(())
+    }
 }
 
 pub struct Com<V> {
@@ -132,7 +158,10 @@ impl<V> Com<V> {
         if ptr.is_null() {
             return Err(io::Error::other("COM call returned a null interface"));
         }
-        Ok(Self { ptr, _vtbl: std::marker::PhantomData })
+        Ok(Self {
+            ptr,
+            _vtbl: std::marker::PhantomData,
+        })
     }
 
     pub fn as_raw(&self) -> *mut c_void {
@@ -164,7 +193,13 @@ pub fn initialize() -> io::Result<()> {
 pub fn device_enumerator() -> io::Result<Com<IMMDeviceEnumeratorVtbl>> {
     let mut out = null_mut();
     let hr = unsafe {
-        CoCreateInstance(&CLSID_MM_DEVICE_ENUMERATOR, null_mut(), CLSCTX_ALL, &IID_IMM_DEVICE_ENUMERATOR, &mut out)
+        CoCreateInstance(
+            &CLSID_MM_DEVICE_ENUMERATOR,
+            null_mut(),
+            CLSCTX_ALL,
+            &IID_IMM_DEVICE_ENUMERATOR,
+            &mut out,
+        )
     };
     check(hr, "CoCreateInstance(MMDeviceEnumerator)")?;
     unsafe { Com::from_raw(out) }
