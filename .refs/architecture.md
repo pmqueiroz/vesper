@@ -191,6 +191,17 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 
 ## Linux backend (`audio::linux`)
 
+- **Feedback guard:** `VirtualDevices::create` records the server's default
+  sink and source *before* loading the modules, and `Speaker`/`Mic` open
+  those by name, never `None`. PipeWire promotes a fresh null sink to
+  default whenever nothing better exists, and received system audio played
+  there is captured from its monitor and echoed back (seen live: the peer
+  heard every sound twice). Refused as "physical": our own devices, any
+  `.monitor` source (a monitor is never a mic), and `auto_null`, PipeWire's
+  dummy sink, which disappears once our sinks exist; a stream aimed at a
+  missing sink silently falls back to the default, i.e. the loop. With
+  nothing physical left, that stream is skipped with an error.
+
 - Talks to PulseAudio, or PipeWire through `pipewire-pulse`, which every
   mainstream desktop ships. One API covers both servers; no kernel module.
 - **`libpulse-simple.so.0` is `dlopen`ed, not linked** (`linux::dl`). The
@@ -378,9 +389,6 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 
 ## Known gaps
 
-- **Linux feedback loop:** received system audio plays on the default sink.
-  If the user makes `Vesper Speaker` the default, that audio is captured
-  and sent back to the peer. Nothing prevents this yet.
 - coreaudiod runs plug-ins sandboxed; whether that sandbox allows the
   driver's POSIX `shm_open` is unverified. If it doesn't, the devices appear
   but stay silent (see the driver section), and the rings need an
