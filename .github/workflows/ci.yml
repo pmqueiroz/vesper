@@ -38,15 +38,15 @@ jobs:
       - run: rustup toolchain install
       - run: cargo test --workspace
 
-  macos-driver:
+  macos-package:
     needs: test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
-      - run: scripts/package-macos-driver.sh
+      - run: scripts/package-macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Vesper.driver
-          path: target/Vesper.driver
+          name: vesper-macos
+          path: target/dist/*.tar.gz
           retention-days: 14
