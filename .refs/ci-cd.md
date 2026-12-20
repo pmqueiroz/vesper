@@ -36,10 +36,15 @@ then tag.
 - `package-linux`: plain tarball on `ubuntu-22.04`, for an older glibc
   baseline.
 - `release`: one GitHub release with every archive plus a `.sha256` each.
-- `publish-homebrew` rewrites `Casks/vesper.rb` in `pmqueiroz/homebrew-tap`
-  (secret `HOMEBREW_TAP_TOKEN`). `publish-scoop` rewrites `vesper.json` in
-  `pmqueiroz/scoop-bucket` (secret `PACKAGES_TOKEN`). Same secret names as
-  the owner's other projects; both need write access to those repos.
+- `publish-homebrew` rewrites `Casks/vesper.rb` in `pmqueiroz/homebrew-tap`;
+  `publish-scoop` rewrites `vesper.json` in `pmqueiroz/scoop-bucket`. Each
+  pushes over SSH with a write-enabled **deploy key** scoped to that one repo
+  (secrets `HOMEBREW_TAP_DEPLOY_KEY`, `SCOOP_BUCKET_DEPLOY_KEY`; public
+  halves titled "vesper release" in each repo's deploy keys). Deploy keys
+  instead of PATs: least privilege, no expiry, and creatable from the CLI.
+  To rotate, generate a new ed25519 pair, `gh repo deploy-key add
+  --allow-write` the public key, `gh secret set` the private key, and delete
+  the old deploy key.
 - **It is a cask, not a formula**, because the driver must land in
   `/Library/Audio/Plug-Ins/HAL` and `coreaudiod` must restart, and only
   casks can do privileged installs. Casks quarantine downloads, and an
