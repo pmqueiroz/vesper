@@ -15,6 +15,11 @@ pub const DEFAULT_OUTPUT_DEVICE: u32 = fourcc(b"dOut");
 pub const DEFAULT_SYSTEM_OUTPUT_DEVICE: u32 = fourcc(b"sOut");
 pub const DEFAULT_INPUT_DEVICE: u32 = fourcc(b"dIn ");
 pub const DEVICE_UID: u32 = fourcc(b"uid ");
+pub const HARDWARE_DEVICES: u32 = fourcc(b"dev#");
+pub const OBJECT_NAME: u32 = fourcc(b"lnam");
+pub const DEVICE_STREAMS: u32 = fourcc(b"stm#");
+pub const SCOPE_OUTPUT: u32 = fourcc(b"outp");
+pub const SCOPE_INPUT: u32 = fourcc(b"inpt");
 pub const QUEUE_CURRENT_DEVICE: u32 = fourcc(b"aqcd");
 const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 
@@ -55,6 +60,13 @@ pub type InputCallback =
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
+    fn CFStringCreateWithBytes(
+        allocator: CFTypeRef,
+        bytes: *const u8,
+        len: isize,
+        encoding: u32,
+        external: u8,
+    ) -> CFTypeRef;
     fn CFStringGetCString(text: CFTypeRef, buffer: *mut c_char, size: isize, encoding: u32) -> u8;
     pub fn CFRelease(object: CFTypeRef);
 }
@@ -68,6 +80,13 @@ unsafe extern "C" {
         qualifier: *const c_void,
         data_size: *mut u32,
         data: *mut c_void,
+    ) -> OSStatus;
+    fn AudioObjectGetPropertyDataSize(
+        object: u32,
+        address: *const PropertyAddress,
+        qualifier_size: u32,
+        qualifier: *const c_void,
+        data_size: *mut u32,
     ) -> OSStatus;
 }
 
@@ -147,6 +166,22 @@ impl Drop for CFString {
 }
 
 impl CFString {
+    pub fn new(text: &str) -> io::Result<Self> {
+        let raw = unsafe {
+            CFStringCreateWithBytes(
+                std::ptr::null(),
+                text.as_ptr(),
+                text.len() as isize,
+                CF_STRING_ENCODING_UTF8,
+                0,
+            )
+        };
+        if raw.is_null() {
+            return Err(io::Error::other("CFStringCreateWithBytes failed"));
+        }
+        Ok(Self(raw))
+    }
+
     pub fn to_string_lossy(&self) -> String {
         let mut buffer = [0 as c_char; 256];
         if unsafe {
@@ -166,19 +201,62 @@ impl CFString {
     }
 }
 
-pub fn device_uid(device: u32) -> io::Result<CFString> {
-    let mut uid: CFTypeRef = std::ptr::null();
+fn string_property(object: u32, selector: u32) -> io::Result<CFString> {
+    let mut value: CFTypeRef = std::ptr::null();
     let mut size = size_of::<CFTypeRef>() as u32;
     let status = unsafe {
         AudioObjectGetPropertyData(
-            device,
-            &global(DEVICE_UID),
+            object,
+            &global(selector),
             0,
             std::ptr::null(),
             &mut size,
-            (&raw mut uid).cast(),
+            (&raw mut value).cast(),
         )
     };
-    check(status, "AudioObjectGetPropertyData(device UID)")?;
-    Ok(CFString(uid))
+    check(status, "AudioObjectGetPropertyData(string)")?;
+    Ok(CFString(value))
+}
+
+pub fn device_uid(device: u32) -> io::Result<CFString> {
+    string_property(device, DEVICE_UID)
+}
+
+pub fn device_name(device: u32) -> io::Result<CFString> {
+    string_property(device, OBJECT_NAME)
+}
+
+fn property_size(object: u32, address: &PropertyAddress) -> io::Result<u32> {
+    let mut size = 0u32;
+    let status = unsafe { AudioObjectGetPropertyDataSize(object, address, 0, std::ptr::null(), &mut size) };
+    check(status, "AudioObjectGetPropertyDataSize")?;
+    Ok(size)
+}
+
+pub fn all_devices() -> io::Result<Vec<u32>> {
+    let address = global(HARDWARE_DEVICES);
+    let mut size = property_size(SYSTEM_OBJECT, &address)?;
+    let mut devices = vec![0u32; size as usize / size_of::<u32>()];
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            SYSTEM_OBJECT,
+            &address,
+            0,
+            std::ptr::null(),
+            &mut size,
+            devices.as_mut_ptr().cast(),
+        )
+    };
+    check(status, "AudioObjectGetPropertyData(devices)")?;
+    devices.truncate(size as usize / size_of::<u32>());
+    Ok(devices)
+}
+
+pub fn has_streams(device: u32, scope: u32) -> bool {
+    let address = PropertyAddress {
+        selector: DEVICE_STREAMS,
+        scope,
+        element: 0,
+    };
+    property_size(device, &address).is_ok_and(|size| size > 0)
 }
