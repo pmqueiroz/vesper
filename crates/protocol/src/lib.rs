@@ -1,3 +1,7 @@
+mod announce;
+
+pub use announce::{ANNOUNCE_MAGIC, Announce, MAX_NAME};
+
 pub const MAGIC: [u8; 2] = *b"VS";
 pub const VERSION: u8 = 1;
 pub const HEADER_LEN: usize = 2 + 1 + 4 + 8 + 1;
