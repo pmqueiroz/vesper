@@ -1,6 +1,7 @@
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod memory;
+pub mod ring;
 #[cfg(windows)]
 pub mod windows;
 
