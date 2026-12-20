@@ -182,12 +182,30 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - Buffer attributes: `fragsize` = one frame so `pa_simple_read` returns per
   20 ms; `tlength` = two frames so `pa_simple_write` blocks once 40 ms is
   queued. That blocking is the playback side of the timing contract.
+- Virtual nodes (`linux::modules`) are server modules loaded through
+  `libpulse.so.0`'s context API, not by shelling out to `pactl` (often not
+  installed alongside PipeWire):
+  - `vesper_speaker`, a null sink apps play into. Its `.monitor` is the
+    `Source::System` capture.
+  - `vesper_mic_feed`, a null sink the received mic plays into, remapped by
+    `module-remap-source` into `vesper_mic`. **Apps hide `.monitor` sources
+    from input pickers**; the remap is what makes the mic selectable.
+- Modules outlive the client that loaded them. `VirtualDevices` unloads its
+  own on drop, and on startup first unloads any module whose
+  `sink_name`/`source_name` is one of ours, which clears leftovers from a
+  crashed run without touching anything else.
+- `ModuleInfo` declares only the leading fields of `pa_module_info`; it is
+  only read through a pointer, never constructed, so the prefix is enough.
+- `PA_CONTEXT_NOAUTOSPAWN`: vesper must never start a PulseAudio daemon on a
+  PipeWire system.
 - `PA_SAMPLE_FLOAT32NE` is picked per endianness; the `#[repr(C)]` FFI
   structs have their C sizes pinned by tests.
 
 ## Known gaps
 
-- Linux captures the default sink's monitor and has no virtual mic yet.
+- **Linux feedback loop:** received system audio plays on the default sink.
+  If the user makes `Vesper Speaker` the default, that audio is captured
+  and sent back to the peer. Nothing prevents this yet.
 - No Windows or macOS backend; the binary is not wired to any OS backend.
 - The Linux backend is only tested for loading and error paths; CI has no
   audio server.
