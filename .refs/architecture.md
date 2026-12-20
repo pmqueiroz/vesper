@@ -34,6 +34,9 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - The `VS` magic + version byte lead every packet so stray datagrams on the
   port are dropped cheaply. Any header layout change must bump `VERSION`;
   peers on different versions reject each other's packets outright.
+- `Packet<'a>` is the borrowed form the hot path uses (`parse` /
+  `encode_into` with a reused buffer, no allocation); `AudioPacket` is the
+  owned convenience form and delegates to it.
 - `stream_id` stays a raw `u8` in `AudioPacket` so a newer peer's unknown
   streams still decode; callers map it with `AudioPacket::stream` and skip
   `UnknownStream`. `System` carries the sender's system audio, `Mic` its
