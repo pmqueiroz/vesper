@@ -1,3 +1,4 @@
+pub mod devices;
 pub mod mapping;
 pub mod ring;
 
