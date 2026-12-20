@@ -86,8 +86,26 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   `unlink` only validates the name there. POSIX regions persist until
   `unlink`, which is what lets the macOS driver outlive daemon restarts.
 
+## Audio backends (`audio`)
+
+- Four endpoints per peer: capture `Source::System` (what local apps play)
+  and `Source::Mic` (physical mic) are sent out; received system audio plays
+  on `Sink::Speaker` (physical output) and the received mic plays into
+  `Sink::VirtualMic`, which local apps select as an input device.
+- Fixed format everywhere: 48 kHz, interleaved stereo `f32`, 20 ms frames
+  (`FRAME_LEN` samples). Backends convert at the OS boundary; nothing above
+  `audio` resamples.
+- **Timing contract:** `read_frame` blocks until a full frame is captured and
+  `write_frame` blocks until the device can take one. The device clocks pace
+  the send and playout loops, so the daemon never runs its own audio timer
+  and cannot drift against the hardware.
+- A platform without an endpoint returns `ErrorKind::Unsupported` from
+  `open_*`; the daemon skips that stream instead of failing.
+- `memory::MemoryBackend` is the test double: capture is fed through
+  channels, playback is paced at the frame rate like real hardware.
+
 ## Known gaps
 
-- `audio`, `driver-macos` and `vesper` are empty scaffolds.
+- `audio` has no OS backends yet; `driver-macos` and `vesper` are empty.
 - `driver-windows` (future virtual-mic driver interface) is not in the
   workspace yet.
