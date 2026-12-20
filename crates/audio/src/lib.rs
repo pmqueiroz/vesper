@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod memory;
+#[cfg(windows)]
+pub mod windows;
 
 use std::io;
 
