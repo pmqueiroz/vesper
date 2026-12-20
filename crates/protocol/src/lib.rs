@@ -60,17 +60,15 @@ impl std::fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
-impl AudioPacket {
-    pub fn encoded_len(&self) -> usize {
-        HEADER_LEN + self.payload.len()
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Packet<'a> {
+    pub seq: u32,
+    pub timestamp: u64,
+    pub stream_id: u8,
+    pub payload: &'a [u8],
+}
 
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.encoded_len());
-        self.encode_into(&mut out);
-        out
-    }
-
+impl<'a> Packet<'a> {
     pub fn stream(&self) -> Result<StreamId, DecodeError> {
         StreamId::try_from(self.stream_id)
     }
@@ -81,10 +79,10 @@ impl AudioPacket {
         out.extend_from_slice(&self.seq.to_be_bytes());
         out.extend_from_slice(&self.timestamp.to_be_bytes());
         out.push(self.stream_id);
-        out.extend_from_slice(&self.payload);
+        out.extend_from_slice(self.payload);
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         if bytes.len() < HEADER_LEN {
             return Err(DecodeError::Truncated);
         }
@@ -103,8 +101,37 @@ impl AudioPacket {
             seq: u32::from_be_bytes(seq.try_into().unwrap()),
             timestamp: u64::from_be_bytes(timestamp.try_into().unwrap()),
             stream_id: stream_id[0],
-            payload: payload.to_vec(),
+            payload,
         })
+    }
+}
+
+impl AudioPacket {
+    pub fn as_packet(&self) -> Packet<'_> {
+        Packet { seq: self.seq, timestamp: self.timestamp, stream_id: self.stream_id, payload: &self.payload }
+    }
+
+    pub fn encoded_len(&self) -> usize {
+        HEADER_LEN + self.payload.len()
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.encoded_len());
+        self.encode_into(&mut out);
+        out
+    }
+
+    pub fn stream(&self) -> Result<StreamId, DecodeError> {
+        self.as_packet().stream()
+    }
+
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
+        self.as_packet().encode_into(out);
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        let packet = Packet::parse(bytes)?;
+        Ok(Self { seq: packet.seq, timestamp: packet.timestamp, stream_id: packet.stream_id, payload: packet.payload.to_vec() })
     }
 }
 
@@ -174,6 +201,14 @@ mod tests {
         let packet = AudioPacket { stream_id: StreamId::Mic.into(), ..sample() };
         assert_eq!(packet.stream(), Ok(StreamId::Mic));
         assert_eq!(sample().stream(), Err(DecodeError::UnknownStream(7)));
+    }
+
+    #[test]
+    fn parse_borrows_payload() {
+        let bytes = sample().encode();
+        let packet = Packet::parse(&bytes).unwrap();
+        assert_eq!(packet, sample().as_packet());
+        assert!(std::ptr::eq(packet.payload.as_ptr(), bytes[HEADER_LEN..].as_ptr()));
     }
 
     #[test]
