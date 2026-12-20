@@ -1,5 +1,7 @@
 use super::com::*;
-use crate::{CHANNELS, CaptureStream, FRAME_DURATION, FRAME_LEN, FRAME_SAMPLES, PlaybackStream, SAMPLE_RATE};
+use crate::{
+    CHANNELS, CaptureStream, DeviceKind, FRAME_DURATION, FRAME_LEN, FRAME_SAMPLES, PlaybackStream, SAMPLE_RATE,
+};
 use std::io;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -31,7 +33,7 @@ struct Client {
 }
 
 impl Client {
-    fn open(endpoint: &Endpoint) -> io::Result<Self> {
+    fn open(endpoint: &Endpoint, id: Option<&str>) -> io::Result<Self> {
         if matches!(endpoint, Endpoint::SpeakerLoopback) {
             match super::activate::process_loopback_client() {
                 Ok(client) => return Self::initialize(client, AUDCLNT_STREAMFLAGS_LOOPBACK),
@@ -40,16 +42,11 @@ impl Client {
                 ),
             }
         }
-        let enumerator = device_enumerator()?;
-        let flow = match endpoint {
-            Endpoint::Microphone => E_CAPTURE,
-            Endpoint::Speaker | Endpoint::SpeakerLoopback => E_RENDER,
+        let kind = match endpoint {
+            Endpoint::Microphone => DeviceKind::Input,
+            Endpoint::Speaker | Endpoint::SpeakerLoopback => DeviceKind::Output,
         };
-        let mut raw = null_mut();
-        let hr =
-            unsafe { (enumerator.vtbl().get_default_audio_endpoint)(enumerator.as_raw(), flow, E_CONSOLE, &mut raw) };
-        check(hr, "GetDefaultAudioEndpoint")?;
-        let device: Com<IMMDeviceVtbl> = unsafe { Com::from_raw(raw)? };
+        let device = super::devices::open(kind, id)?;
 
         let mut raw = null_mut();
         let hr =
@@ -121,8 +118,8 @@ pub struct WasapiPlayback {
 }
 
 impl WasapiPlayback {
-    pub fn open() -> io::Result<Self> {
-        let client = Client::open(&Endpoint::Speaker)?;
+    pub fn open(id: Option<&str>) -> io::Result<Self> {
+        let client = Client::open(&Endpoint::Speaker, id)?;
         let buffer_frames = client.buffer_frames()?;
         if buffer_frames < FRAME_SAMPLES as u32 {
             return Err(io::Error::other("WASAPI render buffer smaller than one frame"));
@@ -174,9 +171,9 @@ pub struct WasapiCapture {
 }
 
 impl WasapiCapture {
-    pub fn open(endpoint: Endpoint) -> io::Result<Self> {
+    pub fn open(endpoint: Endpoint, id: Option<&str>) -> io::Result<Self> {
         let fill_silence = matches!(endpoint, Endpoint::SpeakerLoopback);
-        let client = Client::open(&endpoint)?;
+        let client = Client::open(&endpoint, id)?;
         let capture = client.service(&IID_IAUDIO_CAPTURE_CLIENT)?;
         client.start()?;
         Ok(Self {

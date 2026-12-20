@@ -39,7 +39,19 @@ pub const IID_IAUDIO_CAPTURE_CLIENT: Guid = Guid(
     [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17],
 );
 
+pub const PKEY_DEVICE_FRIENDLY_NAME: PropertyKey = PropertyKey {
+    fmtid: Guid(
+        0xA45C254E,
+        0xDF1C,
+        0x4EFD,
+        [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+    ),
+    pid: 14,
+};
+
 pub const CLSCTX_ALL: u32 = 0x17;
+pub const DEVICE_STATE_ACTIVE: u32 = 1;
+pub const STGM_READ: u32 = 0;
 pub const COINIT_MULTITHREADED: u32 = 0;
 pub const RPC_E_CHANGED_MODE: HResult = 0x8001_0106_u32 as i32;
 
@@ -76,9 +88,9 @@ pub struct IUnknownVtbl {
 #[repr(C)]
 pub struct IMMDeviceEnumeratorVtbl {
     pub unknown: IUnknownVtbl,
-    pub enum_audio_endpoints: usize,
+    pub enum_audio_endpoints: unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> HResult,
     pub get_default_audio_endpoint: unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> HResult,
-    pub get_device: usize,
+    pub get_device: unsafe extern "system" fn(*mut c_void, *const u16, *mut *mut c_void) -> HResult,
     pub register_endpoint_notification_callback: usize,
     pub unregister_endpoint_notification_callback: usize,
 }
@@ -87,9 +99,40 @@ pub struct IMMDeviceEnumeratorVtbl {
 pub struct IMMDeviceVtbl {
     pub unknown: IUnknownVtbl,
     pub activate: unsafe extern "system" fn(*mut c_void, *const Guid, u32, *mut c_void, *mut *mut c_void) -> HResult,
-    pub open_property_store: usize,
-    pub get_id: usize,
+    pub open_property_store: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HResult,
+    pub get_id: unsafe extern "system" fn(*mut c_void, *mut *mut u16) -> HResult,
     pub get_state: usize,
+}
+
+#[repr(C)]
+pub struct IMMDeviceCollectionVtbl {
+    pub unknown: IUnknownVtbl,
+    pub get_count: unsafe extern "system" fn(*mut c_void, *mut u32) -> HResult,
+    pub item: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HResult,
+}
+
+#[repr(C)]
+pub struct PropertyKey {
+    pub fmtid: Guid,
+    pub pid: u32,
+}
+
+#[repr(C)]
+pub struct PropVariant {
+    pub vt: u16,
+    pub reserved: [u16; 3],
+    pub value: *mut u16,
+    pub extra: usize,
+}
+
+#[repr(C)]
+pub struct IPropertyStoreVtbl {
+    pub unknown: IUnknownVtbl,
+    pub get_count: usize,
+    pub get_at: usize,
+    pub get_value: unsafe extern "system" fn(*mut c_void, *const PropertyKey, *mut PropVariant) -> HResult,
+    pub set_value: usize,
+    pub commit: usize,
 }
 
 #[repr(C)]
@@ -128,6 +171,8 @@ pub struct IAudioCaptureClientVtbl {
 
 #[link(name = "ole32")]
 unsafe extern "system" {
+    pub fn CoTaskMemFree(ptr: *mut c_void);
+    pub fn PropVariantClear(value: *mut PropVariant) -> HResult;
     pub fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> HResult;
     pub fn CoCreateInstance(
         clsid: *const Guid,
@@ -203,4 +248,16 @@ pub fn device_enumerator() -> io::Result<Com<IMMDeviceEnumeratorVtbl>> {
     };
     check(hr, "CoCreateInstance(MMDeviceEnumerator)")?;
     unsafe { Com::from_raw(out) }
+}
+
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+
+pub unsafe fn from_wide(ptr: *const u16) -> String {
+    if ptr.is_null() {
+        return String::new();
+    }
+    let len = (0..).take_while(|&i| unsafe { *ptr.add(i) } != 0).count();
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) })
 }

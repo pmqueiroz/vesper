@@ -1,34 +1,50 @@
 mod activate;
 mod com;
+mod devices;
 mod wasapi;
 
 use crate::ring::{RingPlayback, attach_driver_ring};
-use crate::{AudioBackend, CaptureStream, PlaybackStream, Sink, Source};
+use crate::{AudioBackend, CaptureStream, Device, DeviceKind, PlaybackStream, Selection, Sink, Source};
 use shm::devices::{MIC_RING, RING_CAPACITY};
 use std::io;
 use wasapi::{Endpoint, WasapiCapture, WasapiPlayback};
 
-pub struct WasapiBackend;
+pub struct WasapiBackend {
+    selection: Selection,
+}
 
 impl WasapiBackend {
     pub fn new() -> io::Result<Self> {
         com::initialize()?;
-        Ok(Self)
+        Ok(Self {
+            selection: Selection::default(),
+        })
     }
 }
 
 impl AudioBackend for WasapiBackend {
+    fn devices(&mut self, kind: DeviceKind) -> io::Result<Vec<Device>> {
+        devices::list(kind)
+    }
+
+    fn select(&mut self, selection: Selection) {
+        self.selection = selection;
+    }
+
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>> {
-        let endpoint = match source {
-            Source::Mic => Endpoint::Microphone,
-            Source::System => Endpoint::SpeakerLoopback,
+        let capture = match source {
+            Source::Mic => WasapiCapture::open(Endpoint::Microphone, self.selection.input.as_deref())?,
+            Source::System => WasapiCapture::open(Endpoint::SpeakerLoopback, None)?,
         };
-        Ok(Box::new(WasapiCapture::open(endpoint)?))
+        Ok(Box::new(capture))
     }
 
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>> {
         match sink {
-            Sink::Speaker => Ok(Box::new(WasapiPlayback::open()?)),
+            Sink::Speaker => Ok(Box::new(WasapiPlayback::open(self.selection.output.as_deref())?)),
+            Sink::VirtualMic if self.selection.mic_output.is_some() => {
+                Ok(Box::new(WasapiPlayback::open(self.selection.mic_output.as_deref())?))
+            }
             Sink::VirtualMic => Ok(Box::new(RingPlayback::new(attach_driver_ring(
                 MIC_RING,
                 RING_CAPACITY,
