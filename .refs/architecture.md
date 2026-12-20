@@ -25,8 +25,15 @@ Cargo workspace, one crate per concern under `crates/`:
 Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 `driver-macos → shm`. `protocol` and `shm` depend on nothing in the workspace.
 
+## Wire format
+
+- One UDP datagram = one `AudioPacket` = one Opus frame. The payload has no
+  length field: it is the rest of the datagram, so packets must never be
+  concatenated or sent over a stream transport without adding framing.
+- All header integers are big-endian (network order).
+
 ## Known gaps
 
-- Every crate is an empty scaffold; nothing is implemented yet.
+- `shm`, `audio`, `driver-macos` and `vesper` are empty scaffolds.
 - `driver-windows` (future virtual-mic driver interface) is not in the
   workspace yet.
