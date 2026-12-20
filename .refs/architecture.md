@@ -89,9 +89,12 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - **An existing region smaller than requested is rejected**, because mapping
   past a POSIX shm object's end turns the first access into `SIGBUS`. This
   also catches a creator that has not reached `ftruncate` yet; callers retry.
-- Created regions are `fchmod`ed to `0666` so a daemon running as the user and
-  the macOS driver running as `_coreaudiod` can both open them regardless of
-  umask.
+- Created regions are made `0666` so a daemon running as the user and the
+  macOS driver running as `_coreaudiod` can both open them regardless of
+  umask. Linux uses `fchmod`. **macOS shm objects reject `fchmod` with
+  `EINVAL`**, so there the creating `shm_open` runs with `umask(0)` and the
+  previous mask is restored right after. `umask` is process-wide, so a
+  file created by another thread in that window also skips the mask.
 - Windows mappings are pagefile-backed and vanish with the last handle, so
   `unlink` only validates the name there. POSIX regions persist until
   `unlink`, which is what lets the macOS driver outlive daemon restarts.
