@@ -5,6 +5,7 @@ use std::io;
 pub const SPEAKER_SINK: &str = "vesper_speaker";
 pub const MIC_FEED_SINK: &str = "vesper_mic_feed";
 pub const MIC_SOURCE: &str = "vesper_mic";
+const DUMMY_SINK: &str = "auto_null";
 
 const PA_CONTEXT_NOAUTOSPAWN: c_int = 1;
 const PA_CONTEXT_READY: c_int = 4;
@@ -20,6 +21,25 @@ struct ModuleInfo {
     argument: *const c_char,
 }
 
+#[repr(C)]
+struct SampleSpec {
+    format: c_int,
+    rate: u32,
+    channels: u8,
+}
+
+#[repr(C)]
+struct ServerInfo {
+    user_name: *const c_char,
+    host_name: *const c_char,
+    server_version: *const c_char,
+    server_name: *const c_char,
+    sample_spec: SampleSpec,
+    default_sink_name: *const c_char,
+    default_source_name: *const c_char,
+}
+
+type ServerInfoCb = unsafe extern "C" fn(*mut c_void, *const ServerInfo, *mut c_void);
 type IndexCb = unsafe extern "C" fn(*mut c_void, u32, *mut c_void);
 type SuccessCb = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void);
 type ModuleInfoCb = unsafe extern "C" fn(*mut c_void, *const ModuleInfo, c_int, *mut c_void);
@@ -39,6 +59,7 @@ struct ContextApi {
     load_module: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, IndexCb, *mut c_void) -> *mut c_void,
     unload_module: unsafe extern "C" fn(*mut c_void, u32, SuccessCb, *mut c_void) -> *mut c_void,
     module_info_list: unsafe extern "C" fn(*mut c_void, ModuleInfoCb, *mut c_void) -> *mut c_void,
+    server_info: unsafe extern "C" fn(*mut c_void, ServerInfoCb, *mut c_void) -> *mut c_void,
     operation_get_state: unsafe extern "C" fn(*mut c_void) -> c_int,
     operation_unref: unsafe extern "C" fn(*mut c_void),
     strerror: unsafe extern "C" fn(c_int) -> *const c_char,
@@ -62,6 +83,7 @@ impl ContextApi {
                 load_module: lib.get(c"pa_context_load_module")?,
                 unload_module: lib.get(c"pa_context_unload_module")?,
                 module_info_list: lib.get(c"pa_context_get_module_info_list")?,
+                server_info: lib.get(c"pa_context_get_server_info")?,
                 operation_get_state: lib.get(c"pa_operation_get_state")?,
                 operation_unref: lib.get(c"pa_operation_unref")?,
                 strerror: lib.get(c"pa_strerror")?,
@@ -102,7 +124,20 @@ pub fn is_ours(argument: &str) -> bool {
     })
 }
 
+pub fn is_virtual(device: &str) -> bool {
+    [SPEAKER_SINK, MIC_FEED_SINK, MIC_SOURCE, DUMMY_SINK]
+        .iter()
+        .any(|name| device == *name || device.strip_prefix(name) == Some(".monitor"))
+}
+
+#[derive(Default)]
+pub struct Defaults {
+    pub sink: Option<String>,
+    pub source: Option<String>,
+}
+
 pub struct VirtualDevices {
+    pub physical: Defaults,
     api: ContextApi,
     mainloop: *mut c_void,
     context: *mut c_void,
@@ -115,6 +150,7 @@ impl VirtualDevices {
         let mainloop = unsafe { (api.mainloop_new)() };
         let context = unsafe { (api.context_new)((api.mainloop_get_api)(mainloop), c"vesper".as_ptr()) };
         let mut devices = Self {
+            physical: Defaults::default(),
             api,
             mainloop,
             context,
@@ -124,6 +160,7 @@ impl VirtualDevices {
         for index in devices.stale_modules()? {
             devices.unload(index);
         }
+        devices.physical = devices.defaults()?;
         for (name, argument) in module_arguments() {
             let index = devices.load(name, &argument)?;
             devices.modules.push(index);
@@ -207,6 +244,27 @@ impl VirtualDevices {
         let _ = self.wait(operation);
     }
 
+    fn defaults(&self) -> io::Result<Defaults> {
+        unsafe extern "C" fn on_info(_: *mut c_void, info: *const ServerInfo, userdata: *mut c_void) {
+            if info.is_null() {
+                return;
+            }
+            let info = unsafe { &*info };
+            let name = |ptr: *const c_char| {
+                (!ptr.is_null())
+                    .then(|| unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned())
+                    .filter(|name| !is_virtual(name))
+            };
+            let defaults = unsafe { &mut *(userdata as *mut Defaults) };
+            defaults.sink = name(info.default_sink_name);
+            defaults.source = name(info.default_source_name).filter(|name| !name.ends_with(".monitor"));
+        }
+        let mut defaults = Defaults::default();
+        let operation = unsafe { (self.api.server_info)(self.context, on_info, (&raw mut defaults).cast()) };
+        self.wait(operation)?;
+        Ok(defaults)
+    }
+
     fn stale_modules(&self) -> io::Result<Vec<u32>> {
         unsafe extern "C" fn on_module(_: *mut c_void, info: *const ModuleInfo, eol: c_int, userdata: *mut c_void) {
             if eol != 0 || info.is_null() {
@@ -250,6 +308,16 @@ mod tests {
         let arguments = module_arguments();
         assert!(arguments.iter().all(|(_, argument)| is_ours(argument)));
         assert!(arguments[2].1.contains("master=vesper_mic_feed.monitor"));
+    }
+
+    #[test]
+    fn recognizes_virtual_devices_by_name() {
+        assert!(is_virtual("vesper_speaker"));
+        assert!(is_virtual("vesper_speaker.monitor"));
+        assert!(is_virtual("vesper_mic"));
+        assert!(is_virtual("auto_null"));
+        assert!(!is_virtual("vesper_speaker_other"));
+        assert!(!is_virtual("alsa_output.pci-0000.analog-stereo"));
     }
 
     #[test]
