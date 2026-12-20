@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/protocol", "crates/shm", "crates/audio", "crates/driver-macos", "crates/vesper"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+protocol = { path = "crates/protocol" }
+shm = { path = "crates/shm" }
+audio = { path = "crates/audio" }
