@@ -218,6 +218,20 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - Polling, not event callbacks: render waits until a whole frame fits in
   the 40 ms buffer, which gives the blocking `write_frame`. Capture drains
   packets into a staging `Vec` and hands out whole frames.
+- **System audio is process loopback excluding vesper's own process tree**
+  (`windows::activate`, Windows 10 2004+). Plain endpoint loopback would
+  record the peer's audio that vesper plays on the same output and send it
+  straight back, an endless echo between peers. On older Windows it falls
+  back to endpoint loopback with a warning.
+- Process-loopback activation is asynchronous and needs a COM completion
+  handler; `Handler` is a hand-built COM object that **must answer
+  `IAgileObject` in `QueryInterface`**, or activation fails. It is
+  refcounted and frees itself on the last `Release`.
+- `mmdevapi` is linked as `raw-dylib` because MinGW does not reliably ship an
+  import library for `ActivateAudioInterfaceAsync`.
+- Loopback delivers no packets while nothing plays, so loopback capture
+  synthesizes silent frames after 40 ms of nothing. This keeps the sender
+  and the peer's jitter buffer ticking instead of stalling.
 - `WaveFormatEx` is `packed(2)` to match the 18-byte C `WAVEFORMATEX`,
   which a test pins.
 
@@ -227,7 +241,7 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   If the user makes `Vesper Speaker` the default, that audio is captured
   and sent back to the peer. Nothing prevents this yet.
 - No macOS backend; the binary is not wired to any OS backend.
-- Windows has no system-audio capture and no virtual mic.
+- Windows has no virtual mic.
 - The Windows backend is only cross-checked from Linux, never run in CI.
 - The Linux backend is only tested for loading and error paths; CI has no
   audio server.
