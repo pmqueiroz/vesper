@@ -1,3 +1,4 @@
+mod activate;
 mod com;
 mod wasapi;
 
@@ -18,7 +19,7 @@ impl AudioBackend for WasapiBackend {
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>> {
         match source {
             Source::Mic => Ok(Box::new(WasapiCapture::open(Endpoint::Microphone)?)),
-            Source::System => Err(unsupported(source)),
+            Source::System => Ok(Box::new(WasapiCapture::open(Endpoint::SpeakerLoopback)?)),
         }
     }
 

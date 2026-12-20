@@ -1,8 +1,8 @@
 use super::com::*;
-use crate::{CHANNELS, CaptureStream, FRAME_LEN, FRAME_SAMPLES, PlaybackStream, SAMPLE_RATE};
+use crate::{CHANNELS, CaptureStream, FRAME_DURATION, FRAME_LEN, FRAME_SAMPLES, PlaybackStream, SAMPLE_RATE};
 use std::io;
 use std::ptr::null_mut;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const BUFFER_HNS: i64 = 40 * 10_000;
 const POLL: Duration = Duration::from_millis(2);
@@ -23,19 +23,27 @@ fn stream_format() -> WaveFormatEx {
 pub enum Endpoint {
     Speaker,
     Microphone,
+    SpeakerLoopback,
 }
 
 struct Client {
     client: Com<IAudioClientVtbl>,
-    buffer_frames: u32,
 }
 
 impl Client {
     fn open(endpoint: &Endpoint) -> io::Result<Self> {
+        if matches!(endpoint, Endpoint::SpeakerLoopback) {
+            match super::activate::process_loopback_client() {
+                Ok(client) => return Self::initialize(client, AUDCLNT_STREAMFLAGS_LOOPBACK),
+                Err(err) => eprintln!(
+                    "vesper: process loopback unavailable ({err}); capturing the whole output, peer audio will echo back"
+                ),
+            }
+        }
         let enumerator = device_enumerator()?;
         let flow = match endpoint {
             Endpoint::Microphone => E_CAPTURE,
-            Endpoint::Speaker => E_RENDER,
+            Endpoint::Speaker | Endpoint::SpeakerLoopback => E_RENDER,
         };
         let mut raw = null_mut();
         let hr = unsafe { (enumerator.vtbl().get_default_audio_endpoint)(enumerator.as_raw(), flow, E_CONSOLE, &mut raw) };
@@ -46,16 +54,24 @@ impl Client {
         let hr = unsafe { (device.vtbl().activate)(device.as_raw(), &IID_IAUDIO_CLIENT, CLSCTX_ALL, null_mut(), &mut raw) };
         check(hr, "IMMDevice::Activate")?;
         let client: Com<IAudioClientVtbl> = unsafe { Com::from_raw(raw)? };
+        let loopback = if matches!(endpoint, Endpoint::SpeakerLoopback) { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 };
+        Self::initialize(client, loopback)
+    }
 
-        let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    fn initialize(client: Com<IAudioClientVtbl>, extra_flags: u32) -> io::Result<Self> {
+        let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | extra_flags;
         let format = stream_format();
         let hr = unsafe {
             (client.vtbl().initialize)(client.as_raw(), AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_HNS, 0, &format, std::ptr::null())
         };
         check(hr, "IAudioClient::Initialize")?;
-        let mut buffer_frames = 0;
-        check(unsafe { (client.vtbl().get_buffer_size)(client.as_raw(), &mut buffer_frames) }, "GetBufferSize")?;
-        Ok(Self { client, buffer_frames })
+        Ok(Self { client })
+    }
+
+    fn buffer_frames(&self) -> io::Result<u32> {
+        let mut frames = 0;
+        check(unsafe { (self.client.vtbl().get_buffer_size)(self.client.as_raw(), &mut frames) }, "GetBufferSize")?;
+        Ok(frames)
     }
 
     fn service<V>(&self, iid: &Guid) -> io::Result<Com<V>> {
@@ -78,17 +94,19 @@ impl Drop for Client {
 pub struct WasapiPlayback {
     render: Com<IAudioRenderClientVtbl>,
     client: Client,
+    buffer_frames: u32,
 }
 
 impl WasapiPlayback {
     pub fn open() -> io::Result<Self> {
         let client = Client::open(&Endpoint::Speaker)?;
-        if client.buffer_frames < FRAME_SAMPLES as u32 {
+        let buffer_frames = client.buffer_frames()?;
+        if buffer_frames < FRAME_SAMPLES as u32 {
             return Err(io::Error::other("WASAPI render buffer smaller than one frame"));
         }
         let render = client.service(&IID_IAUDIO_RENDER_CLIENT)?;
         client.start()?;
-        Ok(Self { render, client })
+        Ok(Self { render, client, buffer_frames })
     }
 }
 
@@ -98,7 +116,7 @@ impl PlaybackStream for WasapiPlayback {
         loop {
             let mut padding = 0;
             check(unsafe { (client.vtbl().get_current_padding)(client.as_raw(), &mut padding) }, "GetCurrentPadding")?;
-            if self.client.buffer_frames - padding >= FRAME_SAMPLES as u32 {
+            if self.buffer_frames - padding >= FRAME_SAMPLES as u32 {
                 break;
             }
             std::thread::sleep(POLL);
@@ -115,10 +133,13 @@ pub struct WasapiCapture {
     capture: Com<IAudioCaptureClientVtbl>,
     _client: Client,
     staged: Vec<f32>,
+    fill_silence: bool,
+    last_frame: Instant,
 }
 
 impl WasapiCapture {
     pub fn open(endpoint: Endpoint) -> io::Result<Self> {
+        let fill_silence = matches!(endpoint, Endpoint::SpeakerLoopback);
         let client = Client::open(&endpoint)?;
         let capture = client.service(&IID_IAUDIO_CAPTURE_CLIENT)?;
         client.start()?;
@@ -126,6 +147,8 @@ impl WasapiCapture {
             capture,
             _client: client,
             staged: Vec::with_capacity(FRAME_LEN * 4),
+            fill_silence,
+            last_frame: Instant::now(),
         })
     }
 
@@ -159,6 +182,12 @@ impl CaptureStream for WasapiCapture {
             if self.staged.len() >= FRAME_LEN {
                 frame.copy_from_slice(&self.staged[..FRAME_LEN]);
                 self.staged.drain(..FRAME_LEN);
+                self.last_frame = Instant::now();
+                return Ok(());
+            }
+            if self.fill_silence && self.last_frame.elapsed() >= FRAME_DURATION * 2 {
+                frame.fill(0.0);
+                self.last_frame += FRAME_DURATION;
                 return Ok(());
             }
             std::thread::sleep(POLL);
