@@ -1,0 +1,16 @@
+[package]
+name = "driver-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "vesper_driver_windows"
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+shm.workspace = true
+
+[lints]
+workspace = true

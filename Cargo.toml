@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/protocol", "crates/shm", "crates/audio", "crates/driver-macos", "crates/vesper"]
+members = ["crates/protocol", "crates/shm", "crates/audio", "crates/driver-macos", "crates/driver-windows", "crates/vesper"]
 
 [workspace.package]
 version = "0.1.0"

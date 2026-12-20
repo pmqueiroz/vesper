@@ -17,6 +17,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "driver-windows"
+version = "0.1.0"
+dependencies = [
+ "shm",
+]
+
+[[package]]
 name = "protocol"
 version = "0.1.0"
 
