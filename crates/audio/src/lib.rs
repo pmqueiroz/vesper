@@ -37,7 +37,3 @@ pub trait AudioBackend {
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>>;
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>>;
 }
-
-pub fn unsupported(what: impl std::fmt::Debug) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, format!("{what:?} is not supported on this platform"))
-}
