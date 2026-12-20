@@ -117,6 +117,21 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - `vesper` is a library plus a thin `main.rs` so modules are testable from
   `tests/` and not flagged as dead code before the binary wires them up.
 
+## Jitter buffer (`vesper::jitter`)
+
+- Fixed slot array indexed by `seq % capacity`, each slot a `MAX_PACKET`
+  byte array: `push`/`pop` never allocate. Sequence comparisons are wrapping
+  (`ahead`), so `u32` rollover is a non-event.
+- `pop` is driven by the playback device clock (one call per `write_frame`),
+  not by arrivals. Outcomes: `Frame` (decode it), `Lost` (run PLC), `Idle`
+  (not primed: play silence without touching the decoder).
+- Priming waits for `target` packets, which is the added latency
+  (`target × 20 ms`). Late packets (behind the playout point) are dropped.
+- Two self-healing rules: a backlog of `2 × target` or more skips the oldest
+  frames, which bounds latency when the sender's clock runs fast; a jump of
+  `capacity` or more, or `capacity` consecutive misses, resets to unprimed so
+  a restarted peer is picked up cleanly instead of being treated as loss.
+
 ## Known gaps
 
 - `audio` has no OS backends yet; `driver-macos` and `vesper` are empty.
