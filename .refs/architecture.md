@@ -22,7 +22,10 @@ Cargo workspace, one crate per concern under `crates/`:
   so it depends only on `shm`, never on the daemon.
 - `driver-windows` — driver-side interface (`staticlib` + C ABI) for a
   future Windows virtual mic driver. Depends only on `shm`.
-- `vesper` — the CLI binary: wires `audio` + Opus + `protocol` + UDP.
+- `vesper` — the engine (bridge, discovery, settings) plus two binaries over
+  the same `app::main`: `vesper` (CLI) and `vesper-tray` (defaults to the
+  tray; GUI subsystem on Windows so no console window). See
+  [tray.md](./tray.md) for the tray and autostart.
 
 Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 `driver-macos → shm`, `driver-windows → shm`. `protocol` and `shm` depend on nothing in the workspace.
@@ -43,6 +46,10 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   streams still decode; callers map it with `AudioPacket::stream` and skip
   `UnknownStream`. `System` carries the sender's system audio, `Mic` its
   microphone.
+- `Announce` (`VA` magic, same `VERSION`) shares the audio port: id, the id
+  it is paired with (0 = none), its listening port and a name (≤ 64 bytes,
+  cut on a char boundary). The listening port is carried explicitly because
+  a probe's source port is ephemeral.
 
 ## Shared-memory ring (`shm::ring`)
 
@@ -116,6 +123,17 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   the bridge skip that one stream with a log line instead of failing.
 - `memory::MemoryBackend` is the test double: capture is fed through
   channels, playback is paced at the frame rate like real hardware.
+- Device choice is state on the backend (`select(Selection)`), applied on
+  the next `open_*`, so the trait's open signatures stay device-agnostic.
+  Ids are each OS's stable handle: Pulse sink/source names, WASAPI endpoint
+  id strings, CoreAudio device UIDs. `None` means the OS default.
+- `mic_output` set means `Sink::VirtualMic` plays on that *output device*
+  instead of the virtual mic. This is how Windows gets a usable peer mic
+  today, through a virtual cable such as a Voicemeeter input.
+- `list_devices` is a free function, not a backend method, because building
+  a backend has side effects: on Linux it loads the virtual-device modules
+  and unloads any it finds, which would break an already running instance.
+  Listings leave out vesper's own devices.
 
 ## Codec (`vesper::codec`)
 
@@ -145,16 +163,67 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   `capacity` or more, or `capacity` consecutive misses, resets to unprimed so
   a restarted peer is picked up cleanly instead of being treated as loss.
 
-## CLI (`vesper::cli`)
+## CLI (`vesper::cli`, `vesper::app`)
 
-- Hand-rolled over `std::env::args`: one flat flag set doesn't justify an
+- Hand-rolled over `std::env::args`: a few subcommands don't justify an
   argument-parsing dependency. `USAGE` is the single source of help text;
   keep it in step with `parse`.
-- Symmetric by design: both peers run the same command pointing at each
-  other. `--bind <port>` binds the unspecified address of the peer's family,
-  because a v4 socket cannot send to a v6 peer.
+- A bare invocation or leading flags mean `run`, so the original
+  `vesper --peer … --bind …` form still works. **Any run flag makes the run
+  non-persistent:** overrides apply in memory and the settings file is never
+  written, so a one-off test can't clobber the paired setup.
+- IPv4 only: the engine binds `0.0.0.0:<port>` and `resolve` picks an IPv4
+  address, because discovery is broadcast. `--bind` takes a port; an
+  `ip:port` is accepted but only its port is used.
 - `--jitter` is capped at 32 frames (640 ms); beyond that the bridge stops
   being low-latency and the jitter capacity would grow unbounded.
+- `peers`/`pair` don't bind the service port (a running instance owns it):
+  they send a probe from an ephemeral port and collect the unicast replies
+  (see Discovery). `pair <host>` with no responder stores just `peer_addr`;
+  the engine adopts the id when that host first announces.
+
+## Settings (`vesper::settings`)
+
+- One `key = value` file per user (`settings::path`; `VESPER_CONFIG`
+  overrides it). It is the only channel between the CLI, the tray and a
+  running engine. Unknown keys and bad values are skipped with a warning, so
+  a hand edit can't stop vesper from starting.
+- `id` is random on first load and never user-settable: peers recognize each
+  other by id, so a renamed machine or new IP stays paired.
+- Saves go to a temp file and are renamed into place, so a reloading engine
+  never reads a half-written file.
+
+## Discovery and pairing (`vesper::discovery`, `vesper::engine`)
+
+- Every engine announces once per second on the bound socket to
+  `255.255.255.255:<own port>`, and also unicast to the current peer
+  address, which reaches peers across subnets or VPNs where broadcast doesn't.
+  Discovery therefore assumes both sides use the same port.
+- A probe is an announce with port 0; engines answer it unicast to its source.
+  That lets the CLI query a LAN while another process holds the port.
+- Announces arrive on the bridge's `recv` thread (`OnAnnounce`); the engine
+  only queues them and applies changes in `poll` on its owning thread, so all
+  settings writes happen in one place.
+- Pairing is one-sided by design: an unpaired engine adopts any peer that
+  announces it is paired with *its* id, so picking a peer on one machine pairs
+  both. A paired engine follows its peer's address and name from announces
+  and persists them, which survives DHCP changes.
+- Peers not heard for `EXPIRY` (5 s) drop out of the list; "online" in the
+  status is exactly "the paired id is in that list".
+
+## Engine (`vesper::engine`)
+
+- Owns socket, backend, bridge and announcer; `poll` (every 200 ms from the
+  CLI loop or a tray timer) drains discovery events and reloads the settings
+  file when its mtime changes.
+- **The socket is bound before the backend is built** (`start` takes a
+  factory). A second instance fails on the port before the Linux backend
+  would unload the first instance's virtual devices.
+- `apply` restarts the bridge only when streams, jitter or devices change;
+  peer changes just update the shared `Peer`. Changing `port` is refused
+  while running.
+- The backend is not `Send` (Pulse context, COM objects), so the engine
+  lives on one thread and the tray drives it from its UI thread.
 
 ## Bridge (`vesper::bridge`)
 
@@ -167,9 +236,11 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   the bound port, which is what makes both peers' commands symmetric.
 - `seq` and `timestamp` are per stream; `timestamp` counts samples per
   channel at 48 kHz.
-- Datagrams from any IP other than the configured peer are dropped. The
-  source port is not checked, so a peer bound to a different port than
-  advertised still works.
+- The peer address is a shared `Peer` slot the engine can change at any time;
+  senders skip frames while it is empty. Audio from any IP other than the
+  current peer is dropped, and announces from anyone are passed to the
+  engine. The source port is not checked, so a peer bound to a different
+  port than advertised still works.
 - **Socket errors from ICMP unreachable are transient** (`is_transient`):
   Windows reports `WSAECONNRESET` on `recv_from` of an *unconnected* UDP
   socket when the peer isn't up yet. Treating it as fatal kills the receive
@@ -193,7 +264,8 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 
 - **Feedback guard:** `VirtualDevices::create` records the server's default
   sink and source *before* loading the modules, and `Speaker`/`Mic` open
-  those by name, never `None`. PipeWire promotes a fresh null sink to
+  the selected device or those defaults by name, never `None`; a selected
+  device passes the same refusal check (`physical`). PipeWire promotes a fresh null sink to
   default whenever nothing better exists, and received system audio played
   there is captured from its monitor and echoed back (seen live: the peer
   heard every sound twice). Refused as "physical": our own devices, any
@@ -240,10 +312,10 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - Shared mode with `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`: the stream is
   always 48 kHz stereo `f32` and Windows resamples to the device mix
   format, so the backend never has to handle the device's native rate.
-- COM runs in the MTA (`com::initialize` on the thread that builds the
-  backend). Worker threads that use the streams join the process MTA
-  implicitly, so they need no `CoInitializeEx` of their own while the main
-  thread keeps COM initialized. `RPC_E_CHANGED_MODE` (an STA host) is
+- COM runs in the MTA. Every backend entry point calls `com::initialize`,
+  because the engine may list devices or reopen streams from a different
+  thread than the one that built it. Worker threads that use the streams
+  join the process MTA implicitly. `RPC_E_CHANGED_MODE` (an STA host) is
   tolerated.
 - Polling, not event callbacks: render waits until a whole frame fits in
   the 40 ms buffer, which gives the blocking `write_frame`. Capture drains
@@ -373,15 +445,15 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   the devices still appear** and stream silence, instead of failing
   coreaudiod's plug-in load.
 
-## Binary lifecycle (`vesper` `main`)
+## Binary lifecycle (`vesper::app`)
 
 - `audio::platform_backend` is the one `cfg` switch choosing the OS backend;
-  nothing else in `vesper` is platform-specific except `signal`.
-- Order matters: backend first (Linux loads modules, Windows initializes COM
-  on the main thread, which must stay alive for the MTA), then the socket,
-  then the bridge. Shutdown reverses it. **`bridge.stop()` runs before the
-  backend drops**, so streams close before Linux unloads the modules they
-  are connected to.
+  in `vesper` only `signal`, `settings` paths, `autostart` and `tray` are
+  platform-specific.
+- Order matters: socket, then backend (Linux loads modules, Windows
+  initializes COM), then announcer and bridge. **`Engine::stop` stops the
+  bridge before the backend drops**, so streams close before Linux unloads
+  the modules they are connected to.
 - `signal` sets a flag from SIGINT/SIGTERM (`signal(2)`) or the Windows
   console control handler; `main` polls it every 100 ms. The handlers only
   touch an atomic, which is all that is async-signal-safe; a second signal
@@ -393,7 +465,11 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   driver's POSIX `shm_open` is unverified. If it doesn't, the devices appear
   but stay silent (see the driver section), and the rings need an
   XPC/Mach-service handoff instead.
-- Windows has no virtual mic driver; `Sink::VirtualMic` reports `NotFound`
-  until one creates `MIC_RING`.
-- No OS audio path has been exercised against a real device or server (see
-  [ci-cd.md](./ci-cd.md)): the end-to-end test runs on `MemoryBackend`.
+- Windows has no virtual mic driver; without `mic_output`,
+  `Sink::VirtualMic` reports `NotFound` until one creates `MIC_RING`.
+- Only the Linux backend (PipeWire) has run against a real server and a real
+  Windows peer, on a headless box without sound hardware. Windows and macOS
+  audio paths are exercised only in user trials; the end-to-end test runs on
+  `MemoryBackend`.
+- No authentication: on the LAN, an unpaired instance pairs with whoever
+  claims it, and any host can spoof a paired peer's announce to redirect it.

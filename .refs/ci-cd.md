@@ -29,12 +29,15 @@ Push a `vX.Y.Z` tag. **The tag must equal the workspace version** in
 then tag.
 
 - `package-macos`: `scripts/package-macos.sh` builds one universal tarball
-  holding the `vesper` CLI and `Vesper.driver`, so a single cask installs
-  both.
-- `package-windows`: `vesper.exe` zip. `.cargo/config.toml` links the MSVC
-  CRT statically, so it runs without the VC++ redistributable.
-- `package-linux`: plain tarball on `ubuntu-22.04`, for an older glibc
-  baseline.
+  holding the `vesper` CLI, `Vesper.app` (the tray, `vesper-tray` inside)
+  and `Vesper.driver`, so a single cask installs all three. The cask's
+  `uninstall` quits the app and unloads the `dev.vesper` LaunchAgent.
+- `package-windows`: zip of `vesper.exe` and `vesper-tray.exe`; scoop puts
+  only `vesper` on PATH and adds a "Vesper" Start menu shortcut to the tray.
+  `.cargo/config.toml` links the MSVC CRT statically, so it runs without the
+  VC++ redistributable.
+- `package-linux`: tarball of both binaries on `ubuntu-22.04`, for an older
+  glibc baseline.
 - `release`: one GitHub release with every archive plus a `.sha256` each.
 - `publish-homebrew` rewrites `Casks/vesper.rb` in `pmqueiroz/homebrew-tap`;
   `publish-scoop` rewrites `vesper.json` in `pmqueiroz/scoop-bucket`. Each

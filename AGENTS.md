@@ -9,7 +9,9 @@ explain the *why* and the gotchas.
   code** (docs go in `.refs/`), reusable-component discipline. Read first.
 - [architecture.md](./.refs/architecture.md) — crate layout, wire format,
   shared-memory rings, audio backends per OS, macOS driver, bridge threading,
-  known gaps.
+  settings, discovery/pairing, engine, known gaps.
+- [tray.md](./.refs/tray.md) — tray menu model, per-OS tray implementations
+  (Win32, Objective-C runtime, StatusNotifierItem over libdbus), autostart.
 - [ci-cd.md](./.refs/ci-cd.md) — CI/CD pipeline: lint/cross-check gate,
   3-OS test matrix, macOS driver artifact, what's not set up yet.
 - [incidents/](./.refs/incidents/README.md) — postmortems + standing rules;
