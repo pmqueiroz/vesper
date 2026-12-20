@@ -103,7 +103,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: pmqueiroz/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           path: tap
       - name: Write cask
         working-directory: tap
@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: pmqueiroz/scoop-bucket
-          token: ${{ secrets.PACKAGES_TOKEN }}
+          ssh-key: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
           path: bucket
       - name: Write manifest
         working-directory: bucket
