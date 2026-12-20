@@ -179,6 +179,15 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - `RECV_TIMEOUT` bounds how long `stop` waits for the receive thread. Capture
   threads only notice `stop` after their next frame (≤ 20 ms on real
   devices).
+- **`stop` waits at most `STOP_GRACE` (2 s)**, then names and abandons any
+  thread still running. A device that stops delivering (e.g. a stalled
+  AudioQueue) would otherwise block `read_frame`/`write_frame` forever and
+  hang Ctrl-C, which happened on macOS. Abandoned threads die with the
+  process when `main` returns.
+- Thread errors print when they happen, not at join, so a dead stream is
+  visible while the bridge keeps running. The first datagram of each stream
+  prints `receiving <stream> from <addr>`: the quickest check that the
+  network path and firewall are open.
 
 ## Linux backend (`audio::linux`)
 
@@ -364,7 +373,8 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   are connected to.
 - `signal` sets a flag from SIGINT/SIGTERM (`signal(2)`) or the Windows
   console control handler; `main` polls it every 100 ms. The handlers only
-  touch an atomic, which is all that is async-signal-safe.
+  touch an atomic, which is all that is async-signal-safe; a second signal
+  calls `_exit`/`ExitProcess` directly (also safe) to force a stuck exit.
 
 ## Known gaps
 
