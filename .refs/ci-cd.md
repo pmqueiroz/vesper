@@ -19,9 +19,33 @@ and the Apple and Windows cross targets); each job installs it with
   which is what exercises the per-OS shared-memory code (`shm_open` layout
   differences, Win32 file mappings) and the per-OS FFI layout tests. Needs
   `checks`.
-- **`macos-driver`** — builds the universal `Vesper.driver` with
-  `scripts/package-macos-driver.sh` (ad-hoc signed) and uploads it as an
-  artifact for 14 days. Needs `test`.
+- **`macos-package`** — runs `scripts/package-macos.sh`, the exact release
+  packaging, and keeps the tarball for 14 days. Needs `test`.
+
+## Release (`.github/workflows/release.yml`)
+
+Push a `vX.Y.Z` tag. **The tag must equal the workspace version** in
+`Cargo.toml` (the `version` job fails otherwise), so bump the version, merge,
+then tag.
+
+- `package-macos`: `scripts/package-macos.sh` builds one universal tarball
+  holding the `vesper` CLI and `Vesper.driver`, so a single cask installs
+  both.
+- `package-windows`: `vesper.exe` zip. `.cargo/config.toml` links the MSVC
+  CRT statically, so it runs without the VC++ redistributable.
+- `package-linux`: plain tarball on `ubuntu-22.04`, for an older glibc
+  baseline.
+- `release`: one GitHub release with every archive plus a `.sha256` each.
+- `publish-homebrew` rewrites `Casks/vesper.rb` in `pmqueiroz/homebrew-tap`
+  (secret `HOMEBREW_TAP_TOKEN`). `publish-scoop` rewrites `vesper.json` in
+  `pmqueiroz/scoop-bucket` (secret `PACKAGES_TOKEN`). Same secret names as
+  the owner's other projects; both need write access to those repos.
+- **It is a cask, not a formula**, because the driver must land in
+  `/Library/Audio/Plug-Ins/HAL` and `coreaudiod` must restart, and only
+  casks can do privileged installs. Casks quarantine downloads, and an
+  unnotarized, quarantined driver/binary is blocked by Gatekeeper; the
+  `postflight` strips `com.apple.quarantine`. Notarization would remove the
+  need for that.
 
 ## Not set up yet
 
@@ -29,6 +53,6 @@ and the Apple and Windows cross targets); each job installs it with
   PipeWire, the HAL plug-in is never loaded into coreaudiod, and WASAPI never
   opens an endpoint. Audio paths are verified only by layout, loading and
   error-path tests plus the in-memory end-to-end bridge test.
-- No release pipeline: no Developer ID signing or notarization for
-  `Vesper.driver` (required to install it outside development machines), no
-  binary releases of `vesper`.
+- No Developer ID signing or notarization: artifacts are ad-hoc signed
+  (`VESPER_SIGNING_IDENTITY` is the hook for a real identity).
+- No Linux package-manager publishing and no Windows ARM64 build.
