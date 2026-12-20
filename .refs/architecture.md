@@ -20,10 +20,12 @@ Cargo workspace, one crate per concern under `crates/`:
 - `driver-macos` — CoreAudio `AudioServerPlugIn`, built as a `cdylib`
   (`vesper_driver`) and packaged as `Vesper.driver`. Runs inside `coreaudiod`,
   so it depends only on `shm`, never on the daemon.
+- `driver-windows` — driver-side interface (`staticlib` + C ABI) for a
+  future Windows virtual mic driver. Depends only on `shm`.
 - `vesper` — the CLI binary: wires `audio` + Opus + `protocol` + UDP.
 
 Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
-`driver-macos → shm`. `protocol` and `shm` depend on nothing in the workspace.
+`driver-macos → shm`, `driver-windows → shm`. `protocol` and `shm` depend on nothing in the workspace.
 
 ## Wire format
 
@@ -102,8 +104,8 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   `write_frame` blocks until the device can take one. The device clocks pace
   the send and playout loops, so the daemon never runs its own audio timer
   and cannot drift against the hardware.
-- A platform without an endpoint returns `ErrorKind::Unsupported` from
-  `open_*`; the daemon skips that stream instead of failing.
+- Any `open_*` error (e.g. no driver installed for a virtual endpoint) makes
+  the bridge skip that one stream with a log line instead of failing.
 - `memory::MemoryBackend` is the test double: capture is fed through
   channels, playback is paced at the frame rate like real hardware.
 
@@ -253,16 +255,30 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   daemon. Bounding latency on that side is the driver's job (its consumer
   calls `discard_excess`).
 
+## Windows virtual mic interface (`driver-windows`)
+
+- No Windows virtual mic driver exists yet; this crate is the seam one plugs
+  into. `MicFeed` is the driver side of `shm::devices::MIC_RING`: it creates
+  the ring (the driver owns it, see above), reads interleaved stereo and
+  zero-pads underruns. It also drops backlog beyond three frames, the
+  driver-side latency bound `RingPlayback` relies on.
+- Exposed as a C ABI (`vesper_mic_open` / `_read` / `_close`) in a
+  `staticlib`, since Windows audio drivers are typically C/C++ (SysVAD-style).
+  It needs `std` and named shared memory, so it fits a user-mode component
+  (UMDF/APO-side helper), not a kernel-mode miniport.
+- Ring names use the `Local\` namespace. A driver host in another session
+  (e.g. session 0) needs `Global\`, which needs `SeCreateGlobalPrivilege`;
+  decide that when the real driver exists.
+
 ## Known gaps
 
 - **Linux feedback loop:** received system audio plays on the default sink.
   If the user makes `Vesper Speaker` the default, that audio is captured
   and sent back to the peer. Nothing prevents this yet.
 - No macOS backend; the binary is not wired to any OS backend.
-- Windows has no virtual mic.
+- Windows has no virtual mic driver; `Sink::VirtualMic` reports `NotFound`
+  until one creates `MIC_RING`.
 - The Windows backend is only cross-checked from Linux, never run in CI.
 - The Linux backend is only tested for loading and error paths; CI has no
   audio server.
 - `driver-macos` is empty.
-- `driver-windows` (future virtual-mic driver interface) is not in the
-  workspace yet.
