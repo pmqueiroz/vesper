@@ -300,6 +300,23 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   releases them.
 - Nothing is settable and devices cannot be created or destroyed by clients;
   every such call returns `unop`.
+- `io` is also platform-neutral: only `host::now`/`ticks_per_second` switch
+  between `mach_absolute_time` and an `Instant` stand-in, so the clock and
+  the ring transfer are tested off macOS.
+- Timing is the HAL's standard "zero timestamp" model: each device has its own
+  `Clock` anchored at the first `StartIO`. It reports one timestamp per
+  `ZERO_TIMESTAMP_PERIOD` frames of host time, and the HAL interpolates
+  between them. **`ZERO_TIMESTAMP_PERIOD` must match the `ring` property**,
+  which reports the same constant. The seed is always 1 because the clock
+  never jumps.
+- The speaker device is the producer of `SPEAKER_RING` (`WriteMix`); the mic
+  device is the consumer of `MIC_RING` (`ReadInput`), dropping backlog beyond
+  three frames and zero-filling underruns. Each ring end is touched only by
+  its device's IO thread, which is why `Rings` can hand out `&mut` through
+  `UnsafeCell`.
+- **If the rings cannot be opened at `Initialize` (e.g. a sandbox denial),
+  the devices still appear** and stream silence, instead of failing
+  coreaudiod's plug-in load.
 
 ## Known gaps
 
