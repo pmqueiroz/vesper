@@ -368,14 +368,11 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - **Linux feedback loop:** received system audio plays on the default sink.
   If the user makes `Vesper Speaker` the default, that audio is captured
   and sent back to the peer. Nothing prevents this yet.
-- The macOS backend and driver are only cross-checked from Linux, never run
-  in CI.
 - coreaudiod runs plug-ins sandboxed; whether that sandbox allows the
   driver's POSIX `shm_open` is unverified. If it doesn't, the devices appear
   but stay silent (see the driver section), and the rings need an
   XPC/Mach-service handoff instead.
 - Windows has no virtual mic driver; `Sink::VirtualMic` reports `NotFound`
   until one creates `MIC_RING`.
-- The Windows backend is only cross-checked from Linux, never run in CI.
-- The Linux backend is only tested for loading and error paths; CI has no
-  audio server.
+- No OS audio path has been exercised against a real device or server (see
+  [ci-cd.md](./ci-cd.md)): the end-to-end test runs on `MemoryBackend`.
