@@ -8,6 +8,25 @@ Each peer sends its **system audio** and **microphone**. The other peer
 plays the system audio on its speakers and exposes the microphone as a
 virtual input device that apps can select.
 
+## Install
+
+macOS (installs the `vesper` CLI and the `Vesper.driver` audio plug-in, then
+restarts `coreaudiod`; asks for your password):
+
+```
+brew install --cask pmqueiroz/tap/vesper
+```
+
+Windows:
+
+```
+scoop bucket add pmqueiroz https://github.com/pmqueiroz/scoop-bucket
+scoop install pmqueiroz/vesper
+```
+
+From source (any OS): `cargo install --path crates/vesper`; on macOS also
+build and install the driver as described below.
+
 ## Usage
 
 Run the same command on both machines, each pointing at the other:
@@ -24,7 +43,7 @@ vesper --peer <other-host>:47000 [--bind 47000] [--jitter 3] [--no-system] [--no
 | macOS | `Vesper Speaker` output device | `Vesper Microphone` input device | `Vesper.driver` installed |
 | Windows | everything playing, except vesper itself (Windows 10 2004+) | not yet (driver interface only) | nothing |
 
-macOS driver:
+macOS driver from source:
 
 ```
 scripts/package-macos-driver.sh
