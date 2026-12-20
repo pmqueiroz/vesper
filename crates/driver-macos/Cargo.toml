@@ -7,7 +7,7 @@ publish.workspace = true
 
 [lib]
 name = "vesper_driver"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 shm.workspace = true
