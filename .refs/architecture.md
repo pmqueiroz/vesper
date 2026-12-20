@@ -39,8 +39,33 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   `UnknownStream`. `System` carries the sender's system audio, `Mic` its
   microphone.
 
+## Shared-memory ring (`shm::ring`)
+
+- Region layout: one 64-byte line of metadata (magic, version, capacity),
+  then the write and read indices on separate cache lines (no false sharing
+  between producer and consumer), then `capacity` interleaved `f32` samples.
+  `HEADER_LEN` is pinned to 192 by a test because the macOS driver and the
+  daemon are separate binaries that must agree on it.
+- Indices are monotonic `u64` sample counts masked by `capacity - 1`, so
+  capacity must be a power of two and full/empty never alias.
+- `init` stores the magic last with `Release`; `attach` loads it with
+  `Acquire`. A region whose magic is unset reads as `BadMagic`, never as a
+  half-initialized ring.
+- `push` writes what fits and drops the rest (newest samples lose); `pop`
+  returns what is available. Neither blocks, allocates, or locks, so both are
+  safe on a real-time audio thread.
+- `Consumer::discard_excess` is the latency bound: the consumer drops the
+  oldest samples when the two sides' clocks drift and the backlog grows.
+- **Safety contract of `Producer::attach` / `Consumer::attach`:** the region
+  must stay mapped for the handle's lifetime, and there must be at most one
+  producer and one consumer per region across all processes. Nothing enforces
+  the single-role rule; breaking it is a data race.
+- `clippy::missing_safety_doc` is allowed workspace-wide because the
+  no-comments rule moves those contracts here.
+
 ## Known gaps
 
-- `shm`, `audio`, `driver-macos` and `vesper` are empty scaffolds.
+- `audio`, `driver-macos` and `vesper` are empty scaffolds.
+- `shm` has no cross-process mapping yet; rings only work in-process.
 - `driver-windows` (future virtual-mic driver interface) is not in the
   workspace yet.
