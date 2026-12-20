@@ -104,6 +104,19 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - `memory::MemoryBackend` is the test double: capture is fed through
   channels, playback is paced at the frame rate like real hardware.
 
+## Codec (`vesper::codec`)
+
+- Opus comes from `rusty-opus`, a pure-Rust implementation: no C toolchain,
+  CMake or system `libopus` on any OS, which is what keeps the build
+  dependency-free and cross-compilable. It interoperates with `libopus`.
+- Per-stream tuning lives in `Encoder::new`: system audio is `Audio` at
+  128 kb/s (music fidelity), mic is `Voip` at 64 kb/s. Both enable in-band
+  FEC so a single loss can be recovered by the next packet.
+- `Decoder::decode(None, …)` is packet-loss concealment. A packet that fails
+  to decode is concealed too, so a corrupt datagram never stalls playout.
+- `vesper` is a library plus a thin `main.rs` so modules are testable from
+  `tests/` and not flagged as dead code before the binary wires them up.
+
 ## Known gaps
 
 - `audio` has no OS backends yet; `driver-macos` and `vesper` are empty.
