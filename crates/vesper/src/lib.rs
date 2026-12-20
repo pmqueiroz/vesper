@@ -2,3 +2,4 @@ pub mod bridge;
 pub mod cli;
 pub mod codec;
 pub mod jitter;
+pub mod signal;
