@@ -288,6 +288,18 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - List-valued properties write as many items as fit in the caller's buffer
   (the HAL probes with short buffers); scalar ones fail with `!siz`.
 - The crate is `cdylib` (the bundle binary) plus `rlib` so its tests link.
+- `plugin` is the CFPlugIn shell: `VesperDriverFactory` returns a static
+  driver ref (pointer to a pointer to `VTABLE`) only for the
+  `AudioServerPlugIn` type UUID. **`DriverVtbl` field order is the
+  `AudioServerPlugInDriverInterface` ABI**; the leading `reserved` slot is
+  part of it. `QueryInterface` receives the IID as 16 bytes by value
+  (`REFIID` is `CFUUIDBytes` on macOS), not by pointer.
+- The driver is a process-lifetime singleton, so `AddRef`/`Release` only
+  count; nothing is ever freed.
+- String properties are returned as new `CFString`s (+1); the HAL owns and
+  releases them.
+- Nothing is settable and devices cannot be created or destroyed by clients;
+  every such call returns `unop`.
 
 ## Known gaps
 
