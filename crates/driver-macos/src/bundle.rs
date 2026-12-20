@@ -20,11 +20,12 @@ mod tests {
 
     #[test]
     fn info_plist_registers_the_factory_for_the_plugin_type() {
+        let plist = INFO_PLIST.replace("\r\n", "\n");
         let factory_entry = format!("<key>{FACTORY_UUID}</key>\n\t\t<string>{FACTORY_SYMBOL}</string>");
-        assert!(INFO_PLIST.contains(&factory_entry));
+        assert!(plist.contains(&factory_entry));
         let type_entry = format!("<key>{PLUGIN_TYPE_UUID}</key>\n\t\t<array>\n\t\t\t<string>{FACTORY_UUID}</string>");
-        assert!(INFO_PLIST.contains(&type_entry));
-        assert!(INFO_PLIST.contains("<string>Vesper</string>"));
+        assert!(plist.contains(&type_entry));
+        assert!(plist.contains("<string>Vesper</string>"));
     }
 
     #[test]
