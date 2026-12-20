@@ -146,8 +146,33 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - `--jitter` is capped at 32 frames (640 ms); beyond that the bridge stops
   being low-latency and the jitter capacity would grow unbounded.
 
+## Bridge (`vesper::bridge`)
+
+- Thread per endpoint, not an event loop: one sender per enabled capture
+  (`read_frame` → encode → `send_to`), one `recv` thread demuxing by
+  `stream_id` into a per-stream jitter buffer, one playout thread per sink
+  (`pop` → decode/PLC/silence → `write_frame`). Each thread blocks on exactly
+  one thing, so device clocks (see the timing contract above) set the pace.
+- One `UdpSocket` is cloned across threads; the send and receive paths share
+  the bound port, which is what makes both peers' commands symmetric.
+- `seq` and `timestamp` are per stream; `timestamp` counts samples per
+  channel at 48 kHz.
+- Datagrams from any IP other than the configured peer are dropped. The
+  source port is not checked, so a peer bound to a different port than
+  advertised still works.
+- **Socket errors from ICMP unreachable are transient** (`is_transient`):
+  Windows reports `WSAECONNRESET` on `recv_from` of an *unconnected* UDP
+  socket when the peer isn't up yet. Treating it as fatal kills the receive
+  thread before the other side starts.
+- A sink the backend cannot open (`Unsupported`) has no jitter buffer, so its
+  stream is silently discarded on receipt.
+- `RECV_TIMEOUT` bounds how long `stop` waits for the receive thread. Capture
+  threads only notice `stop` after their next frame (≤ 20 ms on real
+  devices).
+
 ## Known gaps
 
-- `audio` has no OS backends yet; `driver-macos` and `vesper` are empty.
+- `audio` has no OS backends yet, so the binary cannot run a real bridge.
+- `driver-macos` is empty.
 - `driver-windows` (future virtual-mic driver interface) is not in the
   workspace yet.
