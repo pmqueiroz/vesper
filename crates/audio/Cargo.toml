@@ -7,3 +7,6 @@ publish.workspace = true
 
 [dependencies]
 shm.workspace = true
+
+[lints]
+workspace = true

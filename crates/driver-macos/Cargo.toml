@@ -11,3 +11,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 shm.workspace = true
+
+[lints]
+workspace = true

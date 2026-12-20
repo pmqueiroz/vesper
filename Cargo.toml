@@ -12,3 +12,6 @@ publish = false
 protocol = { path = "crates/protocol" }
 shm = { path = "crates/shm" }
 audio = { path = "crates/audio" }
+
+[workspace.lints.clippy]
+missing_safety_doc = "allow"
