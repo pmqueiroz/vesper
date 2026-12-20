@@ -24,6 +24,7 @@ impl WasapiBackend {
 
 impl AudioBackend for WasapiBackend {
     fn devices(&mut self, kind: DeviceKind) -> io::Result<Vec<Device>> {
+        com::initialize()?;
         devices::list(kind)
     }
 
@@ -32,6 +33,7 @@ impl AudioBackend for WasapiBackend {
     }
 
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>> {
+        com::initialize()?;
         let capture = match source {
             Source::Mic => WasapiCapture::open(Endpoint::Microphone, self.selection.input.as_deref())?,
             Source::System => WasapiCapture::open(Endpoint::SpeakerLoopback, None)?,
@@ -40,6 +42,7 @@ impl AudioBackend for WasapiBackend {
     }
 
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>> {
+        com::initialize()?;
         match sink {
             Sink::Speaker => Ok(Box::new(WasapiPlayback::open(self.selection.output.as_deref())?)),
             Sink::VirtualMic if self.selection.mic_output.is_some() => {
