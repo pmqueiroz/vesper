@@ -1,4 +1,4 @@
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod icon;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -210,6 +210,15 @@ impl Tray {
 }
 
 pub fn run() -> io::Result<()> {
+    let result = start();
+    #[cfg(windows)]
+    if let Err(err) = &result {
+        windows::fatal(&format!("Vesper stopped: {err}"));
+    }
+    result
+}
+
+fn start() -> io::Result<()> {
     let engine = crate::app::start_engine(&Overrides::default())?;
     TRAY.with(|tray| *tray.borrow_mut() = Some(Tray::new(engine)));
     let result = platform_run();
