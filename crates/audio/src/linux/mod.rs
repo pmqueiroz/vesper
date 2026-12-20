@@ -1,4 +1,4 @@
-mod dl;
+pub mod dl;
 mod modules;
 mod simple;
 
