@@ -132,6 +132,17 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   `capacity` or more, or `capacity` consecutive misses, resets to unprimed so
   a restarted peer is picked up cleanly instead of being treated as loss.
 
+## CLI (`vesper::cli`)
+
+- Hand-rolled over `std::env::args`: one flat flag set doesn't justify an
+  argument-parsing dependency. `USAGE` is the single source of help text;
+  keep it in step with `parse`.
+- Symmetric by design: both peers run the same command pointing at each
+  other. `--bind <port>` binds the unspecified address of the peer's family,
+  because a v4 socket cannot send to a v6 peer.
+- `--jitter` is capped at 32 frames (640 ms); beyond that the bridge stops
+  being low-latency and the jitter capacity would grow unbounded.
+
 ## Known gaps
 
 - `audio` has no OS backends yet; `driver-macos` and `vesper` are empty.
