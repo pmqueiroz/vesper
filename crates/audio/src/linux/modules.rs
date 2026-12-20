@@ -1,4 +1,5 @@
 use super::dl::Library;
+use crate::{Device, DeviceKind};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io;
 
@@ -39,6 +40,14 @@ struct ServerInfo {
     default_source_name: *const c_char,
 }
 
+#[repr(C)]
+struct DeviceInfo {
+    name: *const c_char,
+    index: u32,
+    description: *const c_char,
+}
+
+type DeviceInfoCb = unsafe extern "C" fn(*mut c_void, *const DeviceInfo, c_int, *mut c_void);
 type ServerInfoCb = unsafe extern "C" fn(*mut c_void, *const ServerInfo, *mut c_void);
 type IndexCb = unsafe extern "C" fn(*mut c_void, u32, *mut c_void);
 type SuccessCb = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void);
@@ -60,6 +69,8 @@ struct ContextApi {
     unload_module: unsafe extern "C" fn(*mut c_void, u32, SuccessCb, *mut c_void) -> *mut c_void,
     module_info_list: unsafe extern "C" fn(*mut c_void, ModuleInfoCb, *mut c_void) -> *mut c_void,
     server_info: unsafe extern "C" fn(*mut c_void, ServerInfoCb, *mut c_void) -> *mut c_void,
+    sink_info_list: unsafe extern "C" fn(*mut c_void, DeviceInfoCb, *mut c_void) -> *mut c_void,
+    source_info_list: unsafe extern "C" fn(*mut c_void, DeviceInfoCb, *mut c_void) -> *mut c_void,
     operation_get_state: unsafe extern "C" fn(*mut c_void) -> c_int,
     operation_unref: unsafe extern "C" fn(*mut c_void),
     strerror: unsafe extern "C" fn(c_int) -> *const c_char,
@@ -84,6 +95,8 @@ impl ContextApi {
                 unload_module: lib.get(c"pa_context_unload_module")?,
                 module_info_list: lib.get(c"pa_context_get_module_info_list")?,
                 server_info: lib.get(c"pa_context_get_server_info")?,
+                sink_info_list: lib.get(c"pa_context_get_sink_info_list")?,
+                source_info_list: lib.get(c"pa_context_get_source_info_list")?,
                 operation_get_state: lib.get(c"pa_operation_get_state")?,
                 operation_unref: lib.get(c"pa_operation_unref")?,
                 strerror: lib.get(c"pa_strerror")?,
@@ -263,6 +276,32 @@ impl VirtualDevices {
         let operation = unsafe { (self.api.server_info)(self.context, on_info, (&raw mut defaults).cast()) };
         self.wait(operation)?;
         Ok(defaults)
+    }
+
+    pub fn list(&self, kind: DeviceKind) -> io::Result<Vec<Device>> {
+        unsafe extern "C" fn on_device(_: *mut c_void, info: *const DeviceInfo, eol: c_int, userdata: *mut c_void) {
+            if eol != 0 || info.is_null() {
+                return;
+            }
+            let info = unsafe { &*info };
+            let text = |ptr: *const c_char| {
+                (!ptr.is_null()).then(|| unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned())
+            };
+            let Some(id) = text(info.name) else { return };
+            if is_virtual(&id) || id.ends_with(".monitor") {
+                return;
+            }
+            let name = text(info.description).unwrap_or_else(|| id.clone());
+            unsafe { (*(userdata as *mut Vec<Device>)).push(Device { id, name }) };
+        }
+        let mut found = Vec::new();
+        let list = match kind {
+            DeviceKind::Output => self.api.sink_info_list,
+            DeviceKind::Input => self.api.source_info_list,
+        };
+        let operation = unsafe { list(self.context, on_device, (&raw mut found).cast()) };
+        self.wait(operation)?;
+        Ok(found)
     }
 
     fn stale_modules(&self) -> io::Result<Vec<u32>> {

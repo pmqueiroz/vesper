@@ -35,7 +35,30 @@ pub trait PlaybackStream: Send {
     fn write_frame(&mut self, frame: &[f32; FRAME_LEN]) -> io::Result<()>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceKind {
+    Output,
+    Input,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub output: Option<String>,
+    pub input: Option<String>,
+    pub mic_output: Option<String>,
+}
+
 pub trait AudioBackend {
+    fn devices(&mut self, _kind: DeviceKind) -> io::Result<Vec<Device>> {
+        Ok(Vec::new())
+    }
+    fn select(&mut self, _selection: Selection) {}
     fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>>;
     fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>>;
 }
