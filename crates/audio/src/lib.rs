@@ -1,0 +1,38 @@
+pub mod memory;
+
+use std::io;
+
+pub const SAMPLE_RATE: u32 = 48_000;
+pub const CHANNELS: usize = 2;
+pub const FRAME_SAMPLES: usize = 960;
+pub const FRAME_LEN: usize = FRAME_SAMPLES * CHANNELS;
+pub const FRAME_DURATION: std::time::Duration = std::time::Duration::from_millis(20);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Source {
+    System,
+    Mic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Sink {
+    Speaker,
+    VirtualMic,
+}
+
+pub trait CaptureStream: Send {
+    fn read_frame(&mut self, frame: &mut [f32; FRAME_LEN]) -> io::Result<()>;
+}
+
+pub trait PlaybackStream: Send {
+    fn write_frame(&mut self, frame: &[f32; FRAME_LEN]) -> io::Result<()>;
+}
+
+pub trait AudioBackend {
+    fn open_capture(&mut self, source: Source) -> io::Result<Box<dyn CaptureStream>>;
+    fn open_playback(&mut self, sink: Sink) -> io::Result<Box<dyn PlaybackStream>>;
+}
+
+pub fn unsupported(what: impl std::fmt::Debug) -> io::Error {
+    io::Error::new(io::ErrorKind::Unsupported, format!("{what:?} is not supported on this platform"))
+}
