@@ -75,7 +75,10 @@ mod sys {
         pub fn shm_open(name: *const c_char, oflag: c_int, mode: u32) -> c_int;
         pub fn shm_unlink(name: *const c_char) -> c_int;
         pub fn ftruncate(fd: c_int, len: i64) -> c_int;
+        #[cfg(not(target_os = "macos"))]
         pub fn fchmod(fd: c_int, mode: u32) -> c_int;
+        #[cfg(target_os = "macos")]
+        pub fn umask(mask: u16) -> u16;
         #[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), link_name = "fstat$INODE64")]
         pub fn fstat(fd: c_int, buf: *mut u8) -> c_int;
         pub fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
@@ -85,7 +88,12 @@ mod sys {
 
     pub unsafe fn open(name: *const c_char, oflag: c_int) -> c_int {
         #[cfg(target_os = "macos")]
-        return unsafe { shm_open(name, oflag, 0o666 as std::ffi::c_uint) };
+        return unsafe {
+            let previous = umask(0);
+            let fd = shm_open(name, oflag, 0o666 as std::ffi::c_uint);
+            umask(previous);
+            fd
+        };
         #[cfg(not(target_os = "macos"))]
         return unsafe { shm_open(name, oflag, 0o666) };
     }
@@ -125,7 +133,11 @@ impl SharedRegion {
 
     fn map(fd: std::ffi::c_int, len: usize, created: bool) -> io::Result<Self> {
         if created {
-            if unsafe { sys::fchmod(fd, 0o666) } != 0 || unsafe { sys::ftruncate(fd, len as i64) } != 0 {
+            #[cfg(not(target_os = "macos"))]
+            if unsafe { sys::fchmod(fd, 0o666) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if unsafe { sys::ftruncate(fd, len as i64) } != 0 {
                 return Err(io::Error::last_os_error());
             }
         } else {
