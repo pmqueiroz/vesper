@@ -201,12 +201,34 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - `PA_SAMPLE_FLOAT32NE` is picked per endianness; the `#[repr(C)]` FFI
   structs have their C sizes pinned by tests.
 
+## Windows backend (`audio::windows`)
+
+- WASAPI through hand-declared COM vtables (`windows::com`) instead of the
+  `windows` crate: only the handful of methods vesper calls are typed;
+  unused vtable slots are `usize` placeholders. **Slot order is the ABI.**
+  Never remove or reorder a placeholder.
+- Shared mode with `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`: the stream is
+  always 48 kHz stereo `f32` and Windows resamples to the device mix
+  format, so the backend never has to handle the device's native rate.
+- COM runs in the MTA (`com::initialize` on the thread that builds the
+  backend). Worker threads that use the streams join the process MTA
+  implicitly, so they need no `CoInitializeEx` of their own while the main
+  thread keeps COM initialized. `RPC_E_CHANGED_MODE` (an STA host) is
+  tolerated.
+- Polling, not event callbacks: render waits until a whole frame fits in
+  the 40 ms buffer, which gives the blocking `write_frame`. Capture drains
+  packets into a staging `Vec` and hands out whole frames.
+- `WaveFormatEx` is `packed(2)` to match the 18-byte C `WAVEFORMATEX`,
+  which a test pins.
+
 ## Known gaps
 
 - **Linux feedback loop:** received system audio plays on the default sink.
   If the user makes `Vesper Speaker` the default, that audio is captured
   and sent back to the peer. Nothing prevents this yet.
-- No Windows or macOS backend; the binary is not wired to any OS backend.
+- No macOS backend; the binary is not wired to any OS backend.
+- Windows has no system-audio capture and no virtual mic.
+- The Windows backend is only cross-checked from Linux, never run in CI.
 - The Linux backend is only tested for loading and error paths; CI has no
   audio server.
 - `driver-macos` is empty.
