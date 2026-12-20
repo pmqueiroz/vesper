@@ -235,6 +235,24 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 - `WaveFormatEx` is `packed(2)` to match the 18-byte C `WAVEFORMATEX`,
   which a test pins.
 
+## Driver rings (`shm::devices`, `audio::ring`)
+
+- `shm::devices` is the single contract between the daemon and native
+  drivers: ring names and capacity. Drivers and daemon must be built from the
+  same contract; there is no negotiation beyond the ring header's version.
+- **The driver owns its rings.** The daemon only attaches
+  (`attach_driver_ring`); if its open *created* the ring, no driver is
+  installed, so it unlinks what it created and reports `NotFound` instead of
+  streaming into a ring nobody reads.
+- `RingCapture` (driver → daemon) keeps at most three frames of backlog
+  (`discard_excess`), which bounds latency when the driver's clock runs
+  ahead. When the producer goes quiet (macOS stops IO when no app plays), it
+  emits paced silence after 40 ms, like Windows loopback.
+- `RingPlayback` (daemon → driver) is paced by the wall clock and never
+  blocks on ring space: a missing or stalled driver must not stall the
+  daemon. Bounding latency on that side is the driver's job (its consumer
+  calls `discard_excess`).
+
 ## Known gaps
 
 - **Linux feedback loop:** received system audio plays on the default sink.
