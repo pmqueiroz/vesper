@@ -13,10 +13,6 @@ drivers (BlackHole, VB-Cable, …) are required.
 Typical use: play music or a game on one machine and hear it on the other,
 while each side's microphone shows up as an input on the other machine.
 
-> **Status: early (0.1).** The protocol, codec, jitter buffer and bridge are
-> tested end to end, but the OS audio backends have not yet been exercised on
-> real hardware. Expect rough edges and please report what you find.
-
 ## Install
 
 macOS installs the Vesper menu-bar app, the `vesper` CLI and the
@@ -101,16 +97,21 @@ vesper --peer 192.168.1.20:47000 [--bind 47000] [--jitter 3] [--no-system] [--no
 ```
 
 `--jitter` is the playout buffer in 20 ms frames (1-32); raise it on Wi-Fi.
-UDP port 47000 must be allowed through the firewall on both machines, and
-discovery uses LAN broadcast on that port. When the first packet of each
-stream arrives, vesper logs `receiving <stream> from <addr>`. If that line
-never appears, packets aren't getting through.
 
-On macOS the Vesper app also needs **Local Network** access (System Settings,
-Privacy & Security, Local Network). If the other machine finds you from
-Terminal (`vesper peers`) but not from the app, turn Vesper's switch there
-off and on again: after an update macOS can keep showing it on for the
-previous build.
+### Troubleshooting
+
+- **The machines don't find each other.** UDP port 47000 must be allowed
+  through the firewall on both machines, and discovery uses LAN broadcast on
+  that port, so both must be on the same subnet. Across a VPN or subnets,
+  pair by address instead (`vesper pair 192.168.1.20`).
+- **macOS: found from Terminal but not from the app.** The Vesper app needs
+  **Local Network** access (System Settings, Privacy & Security, Local
+  Network). If `vesper peers` in Terminal sees the other machine but the app
+  doesn't, turn Vesper's switch there off and on again: after an update macOS
+  can keep showing it on for the previous build.
+- **No sound.** When the first packet of each stream arrives, vesper logs
+  `receiving <stream> from <addr>` (run `vesper run` in a terminal to see
+  it). If that line never appears, packets aren't getting through.
 
 ## How it works
 
@@ -179,8 +180,8 @@ and speakers are reached through AudioQueue.
   This needs Windows 10 2004 or newer; older versions fall back to plain
   loopback with a warning that echo will occur.
 - The mic and the output are your defaults unless you pick devices.
-- **There is no virtual microphone driver on Windows yet.** Point "Play peer
-  microphone on" at a virtual cable such as a Voicemeeter input instead;
+- **There is no virtual microphone driver on Windows yet.** Point "Peer mic
+  plays on" at a virtual cable such as a Voicemeeter input instead;
   otherwise the peer's mic stream is skipped (`crates/driver-windows` is the
   interface a future driver will plug into).
 
@@ -225,10 +226,10 @@ vesper works alongside Voicemeeter, with two routing rules:
   peer hears its own audio inside your mic.
 
 Your processed Voicemeeter mic (for example B1) is what vesper sends to the
-peer when it is the default recording device (or pick it under "Send
-microphone from").
+peer when it is the default recording device (or pick it under Microphone,
+"from").
 
-To use the **peer's mic in Windows apps**, set "Play peer microphone on" to a
+To use the **peer's mic in Windows apps**, set "Peer mic plays on" to a
 Voicemeeter input (for example "Voicemeeter AUX Input"), route that strip to
 a bus such as B2, and select "Voicemeeter Out B2" as the microphone in your
 app.
@@ -236,14 +237,16 @@ app.
 ## Building
 
 ```sh
-cargo build --release -p vesper           # the CLI, any OS
-scripts/package-macos.sh                  # macOS: universal CLI + Vesper.driver tarball
+cargo build --release -p vesper           # the CLI and the tray app, any OS
+scripts/package-macos.sh                  # macOS: universal CLI + Vesper.app + Vesper.driver tarball
 scripts/package-macos-driver.sh           # macOS: Vesper.driver only
 sudo cp -R target/Vesper.driver /Library/Audio/Plug-Ins/HAL/ && sudo killall coreaudiod
 ```
 
-The workspace has no system dependencies on any OS; the only third-party
-crate is the pure-Rust Opus codec.
+The workspace has no build-time system dependencies on any OS; the only
+third-party crate is the pure-Rust Opus codec. On Linux, `libpulse`,
+`libdbus-1` and (for the panel) libX11, cairo and pango are loaded at
+runtime when present.
 
 | Crate | Role |
 |---|---|
@@ -252,20 +255,19 @@ crate is the pure-Rust Opus codec.
 | `crates/audio` | `AudioBackend` trait and the macOS / Windows / Linux backends |
 | `crates/driver-macos` | the `Vesper.driver` CoreAudio plug-in |
 | `crates/driver-windows` | interface for a future Windows virtual-mic driver |
-| `crates/vesper` | the CLI: codec, jitter buffer, UDP bridge |
+| `crates/vesper` | the CLI and tray app: engine, discovery and pairing, codec, jitter buffer, UDP bridge, tray panel |
 
 Design notes, invariants and known gaps live in [`.refs/`](./.refs/architecture.md).
 
 ## Known limitations
 
 - No virtual microphone driver on Windows yet (route to a virtual cable).
-- Pairing is IPv4 only: discovery uses LAN broadcast. Over a VPN or across
-  subnets, pair by address (`vesper pair 10.0.0.5`).
+- IPv4 only, and discovery uses LAN broadcast. Over a VPN or across subnets,
+  pair by address (`vesper pair 10.0.0.5`).
 - An unpaired instance accepts the first peer that pairs with it.
-- The macOS driver is ad-hoc signed, not notarized. The Homebrew cask clears
-  the quarantine flag on install.
+- The macOS app and driver are ad-hoc signed, not notarized. The Homebrew
+  cask clears the quarantine flag on install.
 - No encryption or authentication: use it on networks you trust.
-- The tray panel has not been tried on real Windows and macOS machines yet.
 
 ## License
 
