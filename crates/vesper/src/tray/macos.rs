@@ -1,3 +1,4 @@
+use super::icon::{self, Ink};
 use super::{Item, with};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char, c_void};
@@ -11,6 +12,15 @@ const ACTIVATION_ACCESSORY: isize = 1;
 const VARIABLE_LENGTH: f64 = -1.0;
 const UTF8: usize = 4;
 const STATE_ON: isize = 1;
+const GLYPH_POINTS: usize = 18;
+const GLYPH_SCALES: [usize; 2] = [1, 2];
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Size {
+    width: f64,
+    height: f64,
+}
 
 #[link(name = "objc")]
 unsafe extern "C" {
@@ -65,14 +75,42 @@ thread_local! {
     static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
 }
 
-fn symbol(online: bool) -> Id {
-    let name = if online { "speaker.wave.2.fill" } else { "speaker.slash" };
-    let image = msg!(Id; class(c"NSImage"), c"imageWithSystemSymbolName:accessibilityDescription:",
-        ns_string(name) => Id, ns_string("Vesper") => Id);
-    if !image.is_null() {
-        msg!((); image, c"setTemplate:", true => bool);
+fn bitmap(pixels: usize, online: bool) -> Id {
+    let alloc = msg!(Id; class(c"NSBitmapImageRep"), c"alloc");
+    let rep = msg!(Id; alloc,
+        c"initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:",
+        std::ptr::null_mut::<*mut u8>() => *mut *mut u8, pixels as isize => isize, pixels as isize => isize,
+        8isize => isize, 4isize => isize, true => bool, false => bool,
+        ns_string("NSDeviceRGBColorSpace") => Id, (pixels * 4) as isize => isize, 32isize => isize);
+    if rep.is_null() {
+        return rep;
     }
-    image
+    let data = msg!(*mut u8; rep, c"bitmapData");
+    let rgba = icon::rgba(pixels, online, Ink::Template);
+    unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr(), data, rgba.len()) };
+    msg!(Id; rep, c"autorelease")
+}
+
+fn glyph(online: bool) -> Id {
+    let points = Size {
+        width: GLYPH_POINTS as f64,
+        height: GLYPH_POINTS as f64,
+    };
+    let alloc = msg!(Id; class(c"NSImage"), c"alloc");
+    let image = msg!(Id; alloc, c"initWithSize:", points => Size);
+    if image.is_null() {
+        return image;
+    }
+    for scale in GLYPH_SCALES {
+        let rep = bitmap(GLYPH_POINTS * scale, online);
+        if !rep.is_null() {
+            msg!((); rep, c"setSize:", points => Size);
+            msg!((); image, c"addRepresentation:", rep => Id);
+        }
+    }
+    msg!((); image, c"setTemplate:", true => bool);
+    msg!((); image, c"setAccessibilityDescription:", ns_string("Vesper") => Id);
+    msg!(Id; image, c"autorelease")
 }
 
 fn refresh() {
@@ -85,7 +123,7 @@ fn refresh() {
         let button = msg!(Id; ui.status_item, c"button");
         if ui.online != Some(online) {
             ui.online = Some(online);
-            let image = symbol(online);
+            let image = glyph(online);
             if image.is_null() {
                 msg!((); button, c"setTitle:", ns_string(if online { "Vesper ●" } else { "Vesper" }) => Id);
             } else {

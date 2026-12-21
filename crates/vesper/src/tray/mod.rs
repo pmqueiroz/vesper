@@ -1,4 +1,3 @@
-#[cfg(any(target_os = "linux", windows))]
 mod icon;
 #[cfg(target_os = "linux")]
 mod linux;

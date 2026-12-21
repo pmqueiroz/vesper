@@ -3,6 +3,7 @@ use std::io;
 const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
 const REG_SZ: u32 = 1;
 const RRF_RT_REG_SZ: u32 = 2;
+const RRF_RT_REG_DWORD: u32 = 0x10;
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 
 #[link(name = "advapi32")]
@@ -66,4 +67,21 @@ pub fn has_string(key: &str, name: &str) -> bool {
             &mut len,
         ) == 0
     }
+}
+
+pub fn dword(key: &str, name: &str) -> Option<u32> {
+    let mut value = 0u32;
+    let mut len = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(key).as_ptr(),
+            wide(name).as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut value).cast(),
+            &mut len,
+        )
+    };
+    (status == 0).then_some(value)
 }

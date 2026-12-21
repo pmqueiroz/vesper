@@ -1,4 +1,5 @@
-use super::{Item, icon, with};
+use super::icon::{self, Ink};
+use super::{Item, with};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
@@ -11,6 +12,7 @@ type WndProc = unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize;
 const WM_DESTROY: u32 = 0x0002;
 const WM_NULL: u32 = 0x0000;
 const WM_TIMER: u32 = 0x0113;
+const WM_SETTINGCHANGE: u32 = 0x001A;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_RBUTTONUP: u32 = 0x0205;
 const WM_TRAY: u32 = 0x8000 + 1;
@@ -31,6 +33,7 @@ const TPM_RETURNCMD: u32 = 0x100;
 const SM_CXSMICON: i32 = 49;
 const TIMER_ID: usize = 1;
 const MB_ICONERROR: u32 = 0x10;
+const PERSONALIZE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
 #[repr(C)]
 struct WndClassEx {
@@ -139,7 +142,8 @@ fn wide(text: &str) -> Vec<u16> {
 struct Ui {
     hwnd: Hwnd,
     icon: Handle,
-    online: bool,
+    drawn: Option<(bool, Ink)>,
+    ink: Ink,
     tooltip: String,
     taskbar_created: u32,
 }
@@ -148,9 +152,16 @@ thread_local! {
     static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
 }
 
-fn make_icon(online: bool) -> Handle {
+fn taskbar_ink() -> Ink {
+    match crate::registry::dword(PERSONALIZE_KEY, "SystemUsesLightTheme") {
+        Some(1) => Ink::OnLight,
+        _ => Ink::OnDark,
+    }
+}
+
+fn make_icon(online: bool, ink: Ink) -> Handle {
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as usize;
-    let bgra: Vec<u8> = icon::rgba(size, online)
+    let bgra: Vec<u8> = icon::rgba(size, online, ink)
         .as_chunks::<4>()
         .0
         .iter()
@@ -191,16 +202,17 @@ fn refresh(force: bool) {
     UI.with(|ui| {
         let mut ui = ui.borrow_mut();
         let Some(ui) = ui.as_mut() else { return };
-        if !force && ui.online == online && ui.tooltip == tooltip {
+        let look = (online, ui.ink);
+        if !force && ui.drawn == Some(look) && ui.tooltip == tooltip {
             return;
         }
-        if ui.online != online || ui.icon.is_null() {
+        if ui.drawn != Some(look) || ui.icon.is_null() {
             if !ui.icon.is_null() {
                 unsafe { DestroyIcon(ui.icon) };
             }
-            ui.icon = make_icon(online);
+            ui.icon = make_icon(online, ui.ink);
+            ui.drawn = Some(look);
         }
-        ui.online = online;
         ui.tooltip = tooltip;
         notify(if force { NIM_ADD } else { NIM_MODIFY }, ui);
     });
@@ -280,6 +292,14 @@ unsafe extern "system" fn window_proc(hwnd: Hwnd, msg: u32, wparam: usize, lpara
                 refresh(false);
             }
         }
+        WM_SETTINGCHANGE => {
+            UI.with(|ui| {
+                if let Some(ui) = ui.borrow_mut().as_mut() {
+                    ui.ink = taskbar_ink();
+                }
+            });
+            refresh(false);
+        }
         WM_DESTROY => {
             UI.with(|ui| {
                 if let Some(ui) = ui.borrow().as_ref() {
@@ -344,7 +364,8 @@ pub fn run() -> io::Result<()> {
         *ui.borrow_mut() = Some(Ui {
             hwnd,
             icon: null_mut(),
-            online: false,
+            drawn: None,
+            ink: taskbar_ink(),
             tooltip: String::new(),
             taskbar_created,
         })

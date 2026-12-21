@@ -1,4 +1,5 @@
-use super::{Item, icon, with};
+use super::icon::{self, Ink};
+use super::{Item, with};
 use audio::linux::dl::Library;
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -14,8 +15,16 @@ const PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
 const WATCHER: &CStr = c"org.kde.StatusNotifierWatcher";
 const WATCHER_MATCH: &CStr =
     c"type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'";
+const PORTAL: &CStr = c"org.freedesktop.portal.Desktop";
+const PORTAL_PATH: &CStr = c"/org/freedesktop/portal/desktop";
+const SETTINGS_IFACE: &CStr = c"org.freedesktop.portal.Settings";
+const APPEARANCE: &str = "org.freedesktop.appearance";
+const COLOR_SCHEME: &str = "color-scheme";
+const PREFER_LIGHT: u32 = 2;
+const COLOR_SCHEME_MATCH: &CStr = c"type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged',arg0='org.freedesktop.appearance',arg1='color-scheme'";
+const PORTAL_TIMEOUT_MS: c_int = 500;
 const MENU_REFRESH: Duration = Duration::from_secs(2);
-const ICON_SIZES: [usize; 2] = [24, 48];
+const ICON_SIZES: [usize; 3] = [22, 24, 48];
 
 const TYPE_ARRAY: c_int = b'a' as c_int;
 const TYPE_BOOLEAN: c_int = b'b' as c_int;
@@ -60,6 +69,7 @@ struct Api {
     add_filter: unsafe extern "C" fn(Conn, Filter, *mut c_void, *mut c_void) -> u32,
     read_write_dispatch: unsafe extern "C" fn(Conn, c_int) -> u32,
     send: unsafe extern "C" fn(Conn, Msg, *mut u32) -> u32,
+    send_with_reply_and_block: unsafe extern "C" fn(Conn, Msg, c_int, *mut Error) -> Msg,
     flush: unsafe extern "C" fn(Conn),
     new_method_call: unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, *const c_char) -> Msg,
     new_method_return: unsafe extern "C" fn(Msg) -> Msg,
@@ -105,6 +115,7 @@ fn load() -> io::Result<&'static Api> {
             add_filter: lib.get(c"dbus_connection_add_filter")?,
             read_write_dispatch: lib.get(c"dbus_connection_read_write_dispatch")?,
             send: lib.get(c"dbus_connection_send")?,
+            send_with_reply_and_block: lib.get(c"dbus_connection_send_with_reply_and_block")?,
             flush: lib.get(c"dbus_connection_flush")?,
             new_method_call: lib.get(c"dbus_message_new_method_call")?,
             new_method_return: lib.get(c"dbus_message_new_method_return")?,
@@ -200,20 +211,20 @@ impl Writer {
             Value::Strings(list) => self.container(TYPE_ARRAY, Some(c"s"), |array| {
                 list.iter().for_each(|item| array.str(item))
             }),
-            Value::Pixmaps(online) => self.pixmaps(*online),
-            Value::ToolTip(title, online) => self.container(TYPE_STRUCT, None, |tip| {
+            Value::Pixmaps(glyph) => self.pixmaps(*glyph),
+            Value::ToolTip(title, glyph) => self.container(TYPE_STRUCT, None, |tip| {
                 tip.str("");
-                tip.pixmaps(*online);
+                tip.pixmaps(*glyph);
                 tip.str(title);
                 tip.str("");
             }),
         }
     }
 
-    fn pixmaps(&self, online: bool) {
+    fn pixmaps(&self, glyph: Glyph) {
         self.container(TYPE_ARRAY, Some(c"(iiay)"), |array| {
             for size in ICON_SIZES {
-                let argb: Vec<u8> = icon::rgba(size, online)
+                let argb: Vec<u8> = icon::rgba(size, glyph.online, glyph.ink)
                     .as_chunks::<4>()
                     .0
                     .iter()
@@ -240,6 +251,12 @@ impl Writer {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Glyph {
+    online: bool,
+    ink: Ink,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
     Str(String),
@@ -248,8 +265,8 @@ enum Value {
     U32(u32),
     Path(&'static CStr),
     Strings(Vec<String>),
-    Pixmaps(bool),
-    ToolTip(String, bool),
+    Pixmaps(Glyph),
+    ToolTip(String, Glyph),
 }
 
 impl Value {
@@ -301,6 +318,22 @@ impl Reader {
             }
             text(value)
         })
+    }
+
+    fn u32_in_variant(&mut self) -> Option<u32> {
+        let mut inner = Reader(Iter::new());
+        match self.kind() {
+            TYPE_VARIANT => {
+                unsafe { (api().iter_recurse)(&mut self.0, &mut inner.0) };
+                inner.u32_in_variant()
+            }
+            TYPE_UINT32 => {
+                let mut value = 0u32;
+                unsafe { (api().iter_get_basic)(&mut self.0, (&raw mut value).cast()) };
+                Some(value)
+            }
+            _ => None,
+        }
     }
 
     fn i32_array(&mut self) -> Vec<i32> {
@@ -390,8 +423,18 @@ struct State {
     nodes: Vec<Node>,
     revision: u32,
     online: bool,
+    ink: Ink,
     tooltip: String,
     quit: bool,
+}
+
+impl State {
+    fn glyph(&self) -> Glyph {
+        Glyph {
+            online: self.online,
+            ink: self.ink,
+        }
+    }
 }
 
 thread_local! {
@@ -445,8 +488,8 @@ fn item_props(state: &State) -> Vec<(&'static str, Value)> {
         ("Title", Value::Str("Vesper".into())),
         ("Status", Value::Str("Active".into())),
         ("IconName", Value::Str(String::new())),
-        ("IconPixmap", Value::Pixmaps(state.online)),
-        ("ToolTip", Value::ToolTip(state.tooltip.clone(), state.online)),
+        ("IconPixmap", Value::Pixmaps(state.glyph())),
+        ("ToolTip", Value::ToolTip(state.tooltip.clone(), state.glyph())),
         ("ItemIsMenu", Value::Bool(true)),
         ("Menu", Value::Path(MENU_PATH)),
         ("WindowId", Value::I32(0)),
@@ -600,6 +643,14 @@ unsafe extern "C" fn on_message(conn: Conn, message: Msg, _: *mut c_void) -> c_i
         register(conn);
         return NOT_YET_HANDLED;
     }
+    if kind == MESSAGE_SIGNAL && member == "SettingChanged" {
+        let mut args = Reader::new(message);
+        let (namespace, key) = (args.str(), args.str());
+        if namespace.as_deref() == Some(APPEARANCE) && key.as_deref() == Some(COLOR_SCHEME) {
+            set_ink(conn, panel_ink(args.u32_in_variant()));
+        }
+        return NOT_YET_HANDLED;
+    }
     if kind != MESSAGE_METHOD_CALL {
         return NOT_YET_HANDLED;
     }
@@ -638,6 +689,58 @@ fn register(conn: Conn) {
     unsafe { (api().iter_init_append)(message, &mut iter) };
     Writer(&mut iter).str(service.to_str().unwrap());
     send(conn, message);
+}
+
+fn desktop_has_dark_panel() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP")
+        .is_ok_and(|desktop| desktop.split(':').any(|name| name.eq_ignore_ascii_case("GNOME")))
+}
+
+fn panel_ink(color_scheme: Option<u32>) -> Ink {
+    if color_scheme == Some(PREFER_LIGHT) && !desktop_has_dark_panel() {
+        Ink::OnLight
+    } else {
+        Ink::OnDark
+    }
+}
+
+fn read_color_scheme(conn: Conn) -> Option<u32> {
+    ["ReadOne", "Read"].into_iter().find_map(|method| {
+        let method = cstring(method);
+        let call = unsafe {
+            (api().new_method_call)(
+                PORTAL.as_ptr(),
+                PORTAL_PATH.as_ptr(),
+                SETTINGS_IFACE.as_ptr(),
+                method.as_ptr(),
+            )
+        };
+        let mut iter = Iter::new();
+        unsafe { (api().iter_init_append)(call, &mut iter) };
+        let args = Writer(&mut iter);
+        args.str(APPEARANCE);
+        args.str(COLOR_SCHEME);
+        let mut error = Error([0; 64]);
+        unsafe { (api().error_init)(&mut error) };
+        let reply = unsafe { (api().send_with_reply_and_block)(conn, call, PORTAL_TIMEOUT_MS, &mut error) };
+        unsafe {
+            (api().message_unref)(call);
+            (api().error_free)(&mut error);
+        }
+        if reply.is_null() {
+            return None;
+        }
+        let scheme = Reader::new(reply).u32_in_variant();
+        unsafe { (api().message_unref)(reply) };
+        scheme
+    })
+}
+
+fn set_ink(conn: Conn, ink: Ink) {
+    let changed = state(|state| std::mem::replace(&mut state.ink, ink) != ink);
+    if changed {
+        signal(conn, ITEM_PATH, ITEM_IFACE, "NewIcon", |_| {});
+    }
 }
 
 fn has_watcher(conn: Conn) -> bool {
@@ -683,6 +786,9 @@ pub fn run() -> io::Result<()> {
         (api.error_init)(&mut error);
         (api.bus_add_match)(conn, WATCHER_MATCH.as_ptr(), &mut error);
         (api.error_free)(&mut error);
+        (api.error_init)(&mut error);
+        (api.bus_add_match)(conn, COLOR_SCHEME_MATCH.as_ptr(), &mut error);
+        (api.error_free)(&mut error);
         (api.add_filter)(conn, on_message, std::ptr::null_mut(), std::ptr::null_mut());
     }
     STATE.with(|cell| {
@@ -692,6 +798,7 @@ pub fn run() -> io::Result<()> {
             nodes: Vec::new(),
             revision: 0,
             online: false,
+            ink: panel_ink(read_color_scheme(conn)),
             tooltip: String::new(),
             quit: false,
         })
