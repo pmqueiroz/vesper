@@ -85,14 +85,20 @@ artboards); sizes, tokens and copy come from there.
 - The process opts into per-monitor DPI v2 at start so the popover and glyph
   render at physical resolution; this needs Windows 10 1703+.
 - Popover (`popover::win32`, `popover::direct2d`): a `WS_POPUP` tool window
-  with DWM's transient (acrylic) backdrop, painted by Direct2D/DirectWrite
+  with an acrylic accent, painted by Direct2D/DirectWrite
   through hand-indexed COM vtables (no crate). **Vtable indices are the
   declaration order in `d2d1.h`/`dwrite.h`**; a wrong one crashes, so change
   them only against the headers. Methods that return structs are avoided:
   MSVC member functions return those through a hidden pointer, unlike C.
-- The backdrop fills the whole window, so DWM's own 8 px rounding is the
-  visible corner, not the panel's 18 px. Windows 10 (no backdrop type) and
-  "Transparency effects" off get the solid fill.
+- Glass is the undocumented `SetWindowCompositionAttribute` acrylic accent
+  (looked up with `GetProcAddress`), not `DWMWA_SYSTEMBACKDROP_TYPE`: the
+  system backdrop drew the panel as a grey fill on this borderless popup.
+  The accent's own tint is near zero so the theme's panel fill is the tint.
+- The accent fills the whole window and DWM clips it to its 8 px rounding,
+  so on Windows the panel's radius is 8 px (`Theme::with_radius`), 0 where
+  rounding isn't available (Windows 10). DWM's border is turned off
+  (`DWMWA_BORDER_COLOR` none); the scene draws its own. "Transparency
+  effects" off gets the solid fill.
 - Placement: `Shell_NotifyIconGetRect` plus the taskbar edge, 12 px off the
   taskbar. Deactivation closes it; a click on the icon right after that
   (`REOPEN_GUARD`) is the same click and doesn't reopen it.
@@ -118,9 +124,12 @@ artboards); sizes, tokens and copy come from there.
 - The status button sends its action on left and right mouse up; right (or
   control) click pops the fallback menu, left toggles the popover.
 - Popover (`popover::appkit`, `popover::quartz`): a non-activating `NSPanel`
-  subclass that can become key, an `NSVisualEffectView` (popover material,
-  corner radius on its layer) under a flipped `NSView` drawing the scene
-  with CoreGraphics + CoreText. It closes on `windowDidResignKey:`, so the
+  subclass that can become key, an `NSVisualEffectView` (popover material)
+  under a flipped `NSView` drawing the scene with CoreGraphics + CoreText.
+  The effect view is rounded with a stretchable `maskImage`, not a layer
+  corner radius with `masksToBounds`, which loses the behind-window blur.
+  The material already frosts, so the panel tint drops to 0.32 alpha
+  (`Theme::over_material`) or the glass reads as solid. It closes on `windowDidResignKey:`, so the
   panel is **autoreleased, not released**, because that callback runs on the
   panel itself.
 - `objc::rect` uses `objc_msgSend_stret` on x86_64: rects (32 bytes) come
@@ -192,9 +201,9 @@ artboards); sizes, tokens and copy come from there.
 
 ## Gaps
 
-- The popover windows have never run on a real desktop: macOS and Windows
-  are compile-checked only, and the Linux window only through PNG snapshots
-  of the painter. CI's macOS and Windows `test` jobs are their first link.
+- The Linux popover window has never run on a real desktop, only through
+  PNG snapshots of the painter. macOS and Windows ran from 0.3.0 on, but
+  their glass only on whatever OS versions were tried.
 - No accessibility roles or tooltips for truncated names; keyboard
   navigation and focus rings are drawn by the popover itself.
 - macOS gets no `mouseExited:` (no tracking area), so hover clears on the
