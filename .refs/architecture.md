@@ -435,6 +435,13 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   (~1.9 billion frames), and coreaudiod segfaulted in `HALS_IOEngine2::_StartIO`
   whenever a client started IO on Vesper Speaker (the device picker spun,
   apps stalled). A test now pins the reported period to 16384.
+- **IO operation IDs are the HAL's codes**: write mix is `'rite'` and read
+  input is `'read'` (pinned by a test). With a wrong code `WillDoIOOperation`
+  declines the only operation that carries audio, so playback runs and
+  Vesper Speaker silently delivers nothing.
+- On macOS 26 the plug-in runs in a separate driver service process as
+  `_coreaudiod`; its sandbox allows the POSIX `shm_open` rings (verified on
+  a GitHub runner: a tone played into Vesper Speaker reached the daemon).
 - The speaker device is the producer of `SPEAKER_RING` (`WriteMix`); the mic
   device is the consumer of `MIC_RING` (`ReadInput`), dropping backlog beyond
   three frames and zero-filling underruns. Each ring end is touched only by
@@ -468,11 +475,6 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 
 ## Known gaps
 
-- coreaudiod runs plug-ins sandboxed (on macOS 26 in a separate remote
-  driver service process); whether that sandbox allows the driver's POSIX
-  `shm_open` is unverified. If it doesn't, the devices appear
-  but stay silent (see the driver section), and the rings need an
-  XPC/Mach-service handoff instead.
 - Windows has no virtual mic driver; without `mic_output`,
   `Sink::VirtualMic` reports `NotFound` until one creates `MIC_RING`.
 - Only the Linux backend (PipeWire) has run against a real server and a real
