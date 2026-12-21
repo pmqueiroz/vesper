@@ -1,16 +1,21 @@
 # Tray and autostart
 
 The tray is a thin UI over the engine (see
-[architecture.md](./architecture.md#engine-vesperengine)): it builds a menu,
-maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
+[architecture.md](./architecture.md#engine-vesperengine)): a glyph, a custom
+popover opened by a left click, a minimal native menu (Open Vesper, Quit) on
+right click, and `Engine::poll` driven from a UI timer.
 
 ## Shared model (`vesper::tray`)
 
-- `Tray::menu` rebuilds the whole menu from live state on every open (peers,
-  devices, toggles) and records one `Action` per clickable item; item ids are
+- `Tray::fallback_menu` (and `Tray::menu`, the full native menu kept only for
+  Linux without X11) records one `Action` per clickable item; item ids are
   indexes into that list, so **an id is only valid against the menu that
   produced it**. Each platform rebuilds before showing and dispatches the id
-  the OS returns.
+  the OS returns; `Action::Open` opens the popover instead of applying.
+- `Tray::snapshot` / `Tray::handle` are the popover's only contact with the
+  engine: the popover emits `Effect`s, `handle` applies them through the
+  same `apply` the menus use and returns what the platform must do
+  (`Request::Close`, `Copy`, `Quit`).
 - `checked: None` marks plain commands (Unpair, Quit); hosts that draw empty
   checkboxes for unchecked toggles would otherwise put one next to them.
 - The engine lives in a `thread_local` on the UI thread (the backend is not
@@ -31,6 +36,34 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   (brand Ink, for light panels) and `OnDark` (white). Variants are cfg-gated
   per OS so `-D warnings` doesn't flag the unused ones.
 
+## Popover (`vesper::popover`)
+
+The design handoff is the "Vesper tray popover" canvas (Popover and Handoff
+artboards); sizes, tokens and copy come from there.
+
+- Platform-free core: `model` (state, input → `Effect`), `layout` (builds a
+  `Scene` at the fixed 340×565 logical size), `scene` (display list + hit
+  regions), `theme` (dark/light glass tokens). Backends only paint a `Scene`
+  and translate native events into `Input`, so layout and behavior are
+  tested once (`popover::layout` tests) and look the same everywhere.
+- `Measure` is the one thing layout needs from a backend: text widths come
+  from the real font stack, so truncation (middle ellipsis for device names)
+  matches what is drawn.
+- Rows keep fixed heights so the panel never resizes; drill-downs replace the
+  content in place and long device lists scroll inside a clip.
+- Switches update the snapshot optimistically, then `handle` re-reads the
+  engine, so a failed apply snaps back on the next frame.
+- Frames: ~60 fps only while something animates, ~15 fps while connected on
+  the main view (meters), none otherwise. Meters use a fast attack and an
+  0.82-per-frame release on top of the bridge's raw peaks.
+- Fonts are the system UI face and the system monospace (SF Mono, Cascadia
+  Mono/Consolas, JetBrains Mono if installed on Linux) rather than a bundled
+  JetBrains Mono: registering a bundled font for DirectWrite needs a custom
+  font-collection loader.
+- `VESPER_SNAPSHOTS=<dir> cargo test -p vesper --lib renders_snapshots --
+  --ignored` renders every state through the real pango/cairo painter to
+  PNGs, without an X server: the way to check layout changes by eye.
+
 ## Windows (`tray::windows`)
 
 - A hidden top-level window owns the `Shell_NotifyIcon` icon. A message-only
@@ -49,6 +82,22 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   another reason the owner window isn't message-only.
 - `NotifyIconData` and `WndClassEx` layouts are pinned by tests (Windows CI
   only).
+- The process opts into per-monitor DPI v2 at start so the popover and glyph
+  render at physical resolution; this needs Windows 10 1703+.
+- Popover (`popover::win32`, `popover::direct2d`): a `WS_POPUP` tool window
+  with DWM's transient (acrylic) backdrop, painted by Direct2D/DirectWrite
+  through hand-indexed COM vtables (no crate). **Vtable indices are the
+  declaration order in `d2d1.h`/`dwrite.h`**; a wrong one crashes, so change
+  them only against the headers. Methods that return structs are avoided:
+  MSVC member functions return those through a hidden pointer, unlike C.
+- The backdrop fills the whole window, so DWM's own 8 px rounding is the
+  visible corner, not the panel's 18 px. Windows 10 (no backdrop type) and
+  "Transparency effects" off get the solid fill.
+- Placement: `Shell_NotifyIconGetRect` plus the taskbar edge, 12 px off the
+  taskbar. Deactivation closes it; a click on the icon right after that
+  (`REOPEN_GUARD`) is the same click and doesn't reopen it.
+- Letter tracking is ignored (it needs `IDWriteTextLayout1`), and there is no
+  open fade.
 
 ## macOS (`tray::macos`)
 
@@ -64,8 +113,20 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   2x of 18 pt, so macOS tints it for light and dark menu bars. Each
   `NSBitmapImageRep` needs `setSize:` in points or the 2x rep draws twice as
   large. A text title is used if the image can't be built.
-- Quit exits the process after stopping the engine: `[NSApp run]` never
-  returns normally.
+- Quit exits the process after stopping the engine (`tray::exit`): `[NSApp
+  run]` never returns normally.
+- The status button sends its action on left and right mouse up; right (or
+  control) click pops the fallback menu, left toggles the popover.
+- Popover (`popover::appkit`, `popover::quartz`): a non-activating `NSPanel`
+  subclass that can become key, an `NSVisualEffectView` (popover material,
+  corner radius on its layer) under a flipped `NSView` drawing the scene
+  with CoreGraphics + CoreText. It closes on `windowDidResignKey:`, so the
+  panel is **autoreleased, not released**, because that callback runs on the
+  panel itself.
+- `objc::rect` uses `objc_msgSend_stret` on x86_64: rects (32 bytes) come
+  back through memory there, and the release is a universal binary.
+- Reduce Motion and Reduce Transparency come from `NSWorkspace`; appearance
+  from the app's effective appearance.
 - `Vesper.app` (built by `scripts/package-macos.sh`) has `LSUIElement` (no
   Dock icon) and `NSMicrophoneUsageDescription`. Without that key, macOS
   kills the app the first time it opens the mic.
@@ -77,7 +138,22 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   rule. GTK/AppIndicator would drag in a toolkit.
 - Messages go through one connection filter instead of registered object
   paths: everything is dispatched by (path, interface, member) in `handle`.
-- `ItemIsMenu = true`: hosts open the menu on any click.
+- With the popover available, `ItemIsMenu = false`: `Activate(x, y)` toggles
+  it and the dbusmenu carries only the fallback. Without X11 (no `DISPLAY`,
+  or libX11/cairo/pango missing) `ItemIsMenu = true` and the full native
+  menu stays, so Wayland-only sessions without XWayland keep working.
+- Popover (`popover::x11`, `popover::cairo`): an override-redirect ARGB
+  window at the click point (SNI gives no icon geometry; hosts that send
+  0,0 get the pointer position), with pointer and keyboard grabs, because
+  override-redirect windows never get focus; a click outside the grab
+  closes it. Drawing is double-buffered through an image surface. Blur is
+  requested only on KDE (`_KDE_NET_WM_BLUR_BEHIND_REGION`); other
+  compositors get the tint at 0.92 alpha, and no compositor the solid fill.
+- The clipboard is served by a hidden owner window that outlives the
+  popover, so a copied code stays pasteable after it closes.
+- While open, the D-Bus dispatch timeout drops to the frame interval; the
+  engine still ticks every 200 ms.
+- Scale comes from `GDK_SCALE`, else `Xft.dpi`.
 - Menu nodes are numbered by position in the flattened tree; the layout
   `revision` bumps and `LayoutUpdated` fires only when the rebuilt tree
   differs. Rebuilds happen on `AboutToShow`, after clicks, and every 2 s.
@@ -93,8 +169,8 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   running and the item registers again when a watcher appears
   (`NameOwnerChanged` match).
 - Verified with `busctl` against a real session bus (properties,
-  `GetLayout`, click `Event`s, quit, `IconPixmap` without a portal); never
-  shown by a real tray host yet.
+  `GetLayout`, click `Event`s, quit, `IconPixmap` without a portal, the
+  no-X11 fallback); never shown by a real tray host yet.
 
 ## Autostart (`vesper::autostart`)
 
@@ -113,3 +189,13 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
 - On a box without a logged-in user, the systemd user manager only runs at
   boot with `loginctl enable-linger`; vesper doesn't set that (it needs root
   policy).
+
+## Gaps
+
+- The popover windows have never run on a real desktop: macOS and Windows
+  are compile-checked only, and the Linux window only through PNG snapshots
+  of the painter. CI's macOS and Windows `test` jobs are their first link.
+- No accessibility roles or tooltips for truncated names; keyboard
+  navigation and focus rings are drawn by the popover itself.
+- macOS gets no `mouseExited:` (no tracking area), so hover clears on the
+  next move or on close.

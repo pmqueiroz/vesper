@@ -50,6 +50,11 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   it is paired with (0 = none), its listening port and a name (≤ 64 bytes,
   cut on a char boundary). The listening port is carried explicitly because
   a probe's source port is ephemeral.
+- `Ping` (`VP` magic, same `VERSION`) is a fixed 12-byte request/reply
+  carrying a token the sender reads back (its nanoseconds since the bridge
+  started). Adding a magic needs no `VERSION` bump: existing layouts are
+  unchanged and older peers drop it as `BadMagic`, so latency just shows as
+  unknown against them.
 
 ## Shared-memory ring (`shm::ring`)
 
@@ -210,6 +215,12 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   and persists them, which survives DHCP changes.
 - Peers not heard for `EXPIRY` (5 s) drop out of the list; "online" in the
   status is exactly "the paired id is in that list".
+- **Pairing codes** (`vesper::code`) are the id modulo 10⁶, shown as six
+  digits (`482 913`) because people type them. They are neither unique nor
+  secret: a code only resolves against peers discovery can currently see
+  (`Engine::pair_code`, `vesper pair <code>`), and pairing by code is exactly
+  picking that peer. Two machines on one LAN sharing a code is a one-in-a-
+  million collision; `pair` then reports several matches.
 
 ## Engine (`vesper::engine`)
 
@@ -255,6 +266,13 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   AudioQueue) would otherwise block `read_frame`/`write_frame` forever and
   hang Ctrl-C, which happened on macOS. Abandoned threads die with the
   process when `main` returns.
+- `Metrics` (one per bridge, so a restart resets it) carries what the
+  popover shows: each sender and playout thread stores its frame's peak per
+  stream, and the UI takes the loudest of each direction. The `recv` thread
+  pings the peer once a second and keeps an exponentially smoothed RTT;
+  latency is RTT/2 and reads as unknown after 5 s without a pong. Pings are
+  answered for anyone (same-size reply, nothing to amplify), but pongs only
+  count from the peer's IP.
 - Thread errors print when they happen, not at join, so a dead stream is
   visible while the bridge keeps running. The first datagram of each stream
   prints `receiving <stream> from <addr>`: the quickest check that the
