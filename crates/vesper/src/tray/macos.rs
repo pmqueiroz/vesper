@@ -1,8 +1,10 @@
 use super::icon::{self, Ink};
 use super::{Item, with};
 use crate::objc::{
-    Class, Id, Sel, class, msg, ns_string, objc_autoreleasePoolPop, objc_autoreleasePoolPush, sel, subclass,
+    Class, Id, NSRunLoopCommonModes, Sel, class, msg, ns_string, objc_autoreleasePoolPop, objc_autoreleasePoolPush,
+    sel, subclass,
 };
+use crate::popover::appkit as popover;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
@@ -10,6 +12,10 @@ use std::io;
 const ACTIVATION_ACCESSORY: isize = 1;
 const VARIABLE_LENGTH: f64 = -1.0;
 const STATE_ON: isize = 1;
+const LEFT_MOUSE_UP_MASK: usize = 1 << 2;
+const RIGHT_MOUSE_UP_MASK: usize = 1 << 4;
+const RIGHT_MOUSE_UP: usize = 4;
+const CONTROL: usize = 1 << 18;
 const GLYPH_POINTS: usize = 18;
 const GLYPH_SCALES: [usize; 2] = [1, 2];
 
@@ -20,13 +26,9 @@ struct Size {
     height: f64,
 }
 
-#[link(name = "Foundation", kind = "framework")]
-unsafe extern "C" {
-    static NSRunLoopCommonModes: Id;
-}
-
 struct Ui {
     status_item: Id,
+    menu: Id,
     online: Option<bool>,
     tooltip: String,
 }
@@ -139,21 +141,42 @@ fn new_item(title: &str, action: Sel) -> Id {
 }
 
 fn quit() {
-    if let Some(tray) = super::TRAY.with(|tray| tray.borrow_mut().take()) {
-        tray.stop();
+    super::exit();
+}
+
+fn status_item() -> Option<(Id, Id)> {
+    UI.with(|ui| ui.borrow().as_ref().map(|ui| (ui.status_item, ui.menu)))
+}
+
+unsafe extern "C" fn click(_: Id, _: Sel, _: Id) {
+    let Some((status_item, menu)) = status_item() else {
+        return;
+    };
+    let app = msg!(Id; class(c"NSApplication"), c"sharedApplication");
+    let event = msg!(Id; app, c"currentEvent");
+    let secondary = !event.is_null()
+        && (msg!(usize; event, c"type") == RIGHT_MOUSE_UP || msg!(usize; event, c"modifierFlags") & CONTROL != 0);
+    if secondary {
+        popover::close();
+        msg!((); status_item, c"popUpStatusItemMenu:", menu => Id);
+    } else {
+        popover::toggle(status_item);
     }
-    std::process::exit(0);
 }
 
 unsafe extern "C" fn menu_needs_update(this: Id, _: Sel, menu: Id) {
-    if let Some(items) = with(|tray| tray.menu()) {
+    if let Some(items) = with(|tray| tray.fallback_menu()) {
         fill(menu, &items, this);
     }
 }
 
 unsafe extern "C" fn activate(_: Id, _: Sel, sender: Id) {
-    let tag = msg!(isize; sender, c"tag");
-    if with(|tray| tray.activate(tag as usize)) == Some(true) {
+    let tag = msg!(isize; sender, c"tag") as usize;
+    if with(|tray| tray.chosen(tag)).flatten() == Some(super::Action::Open) {
+        if let Some((status_item, _)) = status_item() {
+            popover::toggle(status_item);
+        }
+    } else if with(|tray| tray.activate(tag)) == Some(true) {
         quit();
     }
     refresh();
@@ -175,6 +198,7 @@ fn handler_class() -> Class {
             (c"menuNeedsUpdate:", menu_needs_update as *const c_void, c"v@:@"),
             (c"activate:", activate as *const c_void, c"v@:@"),
             (c"tick:", tick as *const c_void, c"v@:@"),
+            (c"click:", click as *const c_void, c"v@:@"),
         ],
     )
 }
@@ -192,11 +216,15 @@ pub fn run() -> io::Result<()> {
     let alloc = msg!(Id; class(c"NSMenu"), c"alloc");
     let menu = msg!(Id; alloc, c"initWithTitle:", ns_string("Vesper") => Id);
     msg!((); menu, c"setDelegate:", handler => Id);
-    msg!((); status_item, c"setMenu:", menu => Id);
+    let button = msg!(Id; status_item, c"button");
+    msg!((); button, c"setTarget:", handler => Id);
+    msg!((); button, c"setAction:", sel(c"click:") => Sel);
+    msg!(isize; button, c"sendActionOn:", LEFT_MOUSE_UP_MASK | RIGHT_MOUSE_UP_MASK => usize);
 
     UI.with(|ui| {
         *ui.borrow_mut() = Some(Ui {
             status_item,
+            menu,
             online: None,
             tooltip: String::new(),
         })
