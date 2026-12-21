@@ -48,7 +48,7 @@ pub mod selector {
     pub const AVAILABLE_SAMPLE_RATES: u32 = fourcc(b"nsr#");
     pub const IS_HIDDEN: u32 = fourcc(b"hidn");
     pub const PREFERRED_STEREO_CHANNELS: u32 = fourcc(b"dch2");
-    pub const ZERO_TIMESTAMP_PERIOD: u32 = fourcc(b"ring");
+    pub const TIMESTAMP_PERIOD: u32 = fourcc(b"ring");
     pub const STREAM_IS_ACTIVE: u32 = fourcc(b"sact");
     pub const STREAM_DIRECTION: u32 = fourcc(b"sdir");
     pub const TERMINAL_TYPE: u32 = fourcc(b"term");
@@ -270,7 +270,7 @@ pub fn property(object: u32, address: &PropertyAddress, uid_qualifier: Option<&s
             NOMINAL_SAMPLE_RATE => Some(Value::F64(SAMPLE_RATE)),
             AVAILABLE_SAMPLE_RATES => Some(Value::SampleRateRanges),
             PREFERRED_STEREO_CHANNELS => Some(Value::U32s(vec![1, 2])),
-            ZERO_TIMESTAMP_PERIOD => Some(Value::U32(ZERO_TIMESTAMP_PERIOD)),
+            TIMESTAMP_PERIOD => Some(Value::U32(ZERO_TIMESTAMP_PERIOD)),
             _ => None,
         };
     }
@@ -357,6 +357,13 @@ mod tests {
             property(PLUGIN, &translate, Some("nope"), false),
             Some(Value::U32(UNKNOWN))
         );
+    }
+
+    #[test]
+    fn reports_the_period_in_frames() {
+        for device in &DEVICES {
+            assert_eq!(get(device.id, selector::TIMESTAMP_PERIOD), Some(Value::U32(16_384)));
+        }
     }
 
     #[test]
