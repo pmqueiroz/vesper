@@ -1,5 +1,7 @@
 use super::icon::{self, Ink};
-use super::{Item, with};
+use super::{Action, Item, with};
+use crate::popover::theme::Appearance;
+use crate::popover::x11::X11;
 use audio::linux::dl::Library;
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -424,8 +426,10 @@ struct State {
     revision: u32,
     online: bool,
     ink: Ink,
+    appearance: Appearance,
     tooltip: String,
     quit: bool,
+    popover: Option<X11>,
 }
 
 impl State {
@@ -462,7 +466,8 @@ fn signal(conn: Conn, path: &CStr, iface: &str, name: &str, body: impl FnOnce(&W
 }
 
 fn refresh_menu() -> bool {
-    let Some(items) = with(|tray| tray.menu()) else {
+    let custom = state(|state| state.popover.is_some());
+    let Some(items) = with(|tray| if custom { tray.fallback_menu() } else { tray.menu() }) else {
         return false;
     };
     let nodes = flatten(&items);
@@ -490,7 +495,7 @@ fn item_props(state: &State) -> Vec<(&'static str, Value)> {
         ("IconName", Value::Str(String::new())),
         ("IconPixmap", Value::Pixmaps(state.glyph())),
         ("ToolTip", Value::ToolTip(state.tooltip.clone(), state.glyph())),
-        ("ItemIsMenu", Value::Bool(true)),
+        ("ItemIsMenu", Value::Bool(state.popover.is_none())),
         ("Menu", Value::Path(MENU_PATH)),
         ("WindowId", Value::I32(0)),
     ]
@@ -554,7 +559,12 @@ fn handle(path: &str, iface: &str, member: &str, args: &mut Reader) -> Reply {
             };
             Reply::With(Box::new(move |out| out.props(&props)))
         }
-        (_, ITEM_IFACE, "Activate" | "SecondaryActivate" | "ContextMenu" | "Scroll") => Reply::Empty,
+        (_, ITEM_IFACE, "Activate") => {
+            let (x, y) = (args.i32().unwrap_or(0), args.i32().unwrap_or(0));
+            toggle_popover(Some((x, y)));
+            Reply::Empty
+        }
+        (_, ITEM_IFACE, "SecondaryActivate" | "ContextMenu" | "Scroll") => Reply::Empty,
         (_, MENU_IFACE, "GetLayout") => {
             let (parent, depth) = (args.i32().unwrap_or(0), args.i32().unwrap_or(-1));
             refresh_menu();
@@ -627,12 +637,69 @@ fn handle(path: &str, iface: &str, member: &str, args: &mut Reader) -> Reply {
 
 fn activate(id: i32) {
     let action = state(|state| state.nodes.get(id as usize).and_then(|node| node.action));
-    if let Some(action) = action
-        && with(|tray| tray.activate(action)) == Some(true)
-    {
-        state(|state| state.quit = true);
+    if let Some(action) = action {
+        if with(|tray| tray.chosen(action)).flatten() == Some(Action::Open) {
+            toggle_popover(None);
+        } else if with(|tray| tray.activate(action)) == Some(true) {
+            state(|state| state.quit = true);
+        }
     }
     refresh_menu();
+}
+
+fn toggle_popover(anchor: Option<(i32, i32)>) {
+    state(|state| {
+        let appearance = state.appearance;
+        let Some(x11) = state.popover.as_mut() else { return };
+        if x11.is_open() {
+            x11.close();
+            return;
+        }
+        let now = Instant::now();
+        let popover = with(|tray| {
+            let devices = tray.devices();
+            X11::new_popover(tray, devices, now)
+        });
+        if let Some(popover) = popover {
+            x11.open(anchor, appearance, popover);
+        }
+    });
+}
+
+fn appearance(color_scheme: Option<u32>) -> Appearance {
+    if color_scheme == Some(PREFER_LIGHT) {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    }
+}
+
+fn pump_popover(now: Instant) {
+    let quit = state(|state| {
+        let Some(x11) = state.popover.as_mut() else {
+            return false;
+        };
+        let quit = with(|tray| {
+            let quit = x11.pump(tray, now);
+            x11.refresh(tray, now);
+            quit
+        })
+        .unwrap_or(false);
+        if let Err(err) = x11.draw(now) {
+            eprintln!("vesper: popover: {err}");
+            x11.close();
+        }
+        quit
+    });
+    if quit {
+        state(|state| state.quit = true);
+    }
+}
+
+fn dispatch_timeout(now: Instant) -> Duration {
+    state(|state| state.popover.as_ref().and_then(|x11| x11.frame(now)))
+        .unwrap_or(super::TICK)
+        .min(super::TICK)
 }
 
 unsafe extern "C" fn on_message(conn: Conn, message: Msg, _: *mut c_void) -> c_int {
@@ -647,7 +714,9 @@ unsafe extern "C" fn on_message(conn: Conn, message: Msg, _: *mut c_void) -> c_i
         let mut args = Reader::new(message);
         let (namespace, key) = (args.str(), args.str());
         if namespace.as_deref() == Some(APPEARANCE) && key.as_deref() == Some(COLOR_SCHEME) {
-            set_ink(conn, panel_ink(args.u32_in_variant()));
+            let scheme = args.u32_in_variant();
+            state(|state| state.appearance = appearance(scheme));
+            set_ink(conn, panel_ink(scheme));
         }
         return NOT_YET_HANDLED;
     }
@@ -791,6 +860,14 @@ pub fn run() -> io::Result<()> {
         (api.error_free)(&mut error);
         (api.add_filter)(conn, on_message, std::ptr::null_mut(), std::ptr::null_mut());
     }
+    let scheme = read_color_scheme(conn);
+    let popover = match X11::connect() {
+        Ok(x11) => Some(x11),
+        Err(err) => {
+            eprintln!("vesper: using the plain tray menu ({err})");
+            None
+        }
+    };
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
             conn,
@@ -798,9 +875,11 @@ pub fn run() -> io::Result<()> {
             nodes: Vec::new(),
             revision: 0,
             online: false,
-            ink: panel_ink(read_color_scheme(conn)),
+            ink: panel_ink(scheme),
+            appearance: appearance(scheme),
             tooltip: String::new(),
             quit: false,
+            popover,
         })
     });
     update_status();
@@ -813,11 +892,18 @@ pub fn run() -> io::Result<()> {
     }
     crate::signal::install();
     let mut last_refresh = Instant::now();
+    let mut last_tick = Instant::now();
     while !state(|state| state.quit) && !crate::signal::interrupted() {
+        let timeout = dispatch_timeout(Instant::now());
         unsafe {
-            (api.read_write_dispatch)(conn, super::TICK.as_millis() as c_int);
+            (api.read_write_dispatch)(conn, timeout.as_millis().max(1) as c_int);
             (api.flush)(conn);
         }
+        pump_popover(Instant::now());
+        if last_tick.elapsed() < super::TICK {
+            continue;
+        }
+        last_tick = Instant::now();
         with(|tray| tray.tick());
         update_status();
         if last_refresh.elapsed() >= MENU_REFRESH {
