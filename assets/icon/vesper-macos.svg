@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><title>Vesper</title><defs><linearGradient id="v-sky" x1="0" y1="100" x2="0" y2="640" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#120F2B"/><stop offset="0.45" stop-color="#2A1F5C"/><stop offset="0.74" stop-color="#6A3A7C"/><stop offset="0.9" stop-color="#D2707A"/><stop offset="1" stop-color="#F4B06A"/></linearGradient>
+<linearGradient id="v-sea" x1="0" y1="640" x2="0" y2="960" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2A1F4A"/><stop offset="1" stop-color="#0D0B1F"/></linearGradient>
+<radialGradient id="v-glow" cx="512" cy="400" r="240" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFF6E6" stop-opacity="0.55"/><stop offset="0.35" stop-color="#F7C9A0" stop-opacity="0.16"/><stop offset="1" stop-color="#F7C9A0" stop-opacity="0"/></radialGradient>
+<linearGradient id="v-glint" x1="0" y1="644" x2="0" y2="880" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFD9A8" stop-opacity="0.95"/><stop offset="1" stop-color="#FFD9A8" stop-opacity="0"/></linearGradient><clipPath id="v-clip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath></defs><g clip-path="url(#v-clip)"><rect x="0" y="0" width="1024" height="640" fill="url(#v-sky)"/>
+<rect x="0" y="640" width="1024" height="384" fill="url(#v-sea)"/>
+<rect x="0" y="638" width="1024" height="4" fill="#FFD39A" opacity="0.85"/>
+<circle cx="300" cy="232" r="3.5" fill="#FFFFFF" opacity="0.5"/>
+<circle cx="742" cy="296" r="3" fill="#FFFFFF" opacity="0.4"/>
+<circle cx="660" cy="176" r="2.5" fill="#FFFFFF" opacity="0.35"/>
+<circle cx="512" cy="400" r="240" fill="url(#v-glow)"/>
+<path d="M512 250 Q524 388 642 400 Q524 412 512 550 Q500 412 382 400 Q500 388 512 250Z" fill="#FFF8EC"/>
+<circle cx="512" cy="400" r="16" fill="#FFFFFF"/>
+<rect x="508" y="644" width="8" height="236" fill="url(#v-glint)"/>
+<ellipse cx="512" cy="770" rx="72" ry="14" fill="none" stroke="#F6C08A" stroke-width="6" opacity="0.85"/>
+<ellipse cx="512" cy="770" rx="150" ry="30" fill="none" stroke="#F6C08A" stroke-width="5" opacity="0.5"/>
+<ellipse cx="512" cy="770" rx="236" ry="46" fill="none" stroke="#F6C08A" stroke-width="4" opacity="0.24"/>
+<path d="M512 730 Q515 767 544 770 Q515 773 512 810 Q509 773 480 770 Q509 767 512 730Z" fill="#FFE2B8"/></g><rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/></svg>

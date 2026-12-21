@@ -24,7 +24,8 @@ universal vesper "$stage/vesper"
 codesign --force --sign "${VESPER_SIGNING_IDENTITY:--}" "$stage/vesper"
 
 app="$stage/Vesper.app/Contents"
-mkdir -p "$app/MacOS"
+mkdir -p "$app/MacOS" "$app/Resources"
+cp "$root/assets/icon/Vesper.icns" "$app/Resources/Vesper.icns"
 universal vesper-tray "$app/MacOS/vesper-tray"
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -34,6 +35,7 @@ cat > "$app/Info.plist" <<PLIST
 	<key>CFBundleIdentifier</key><string>dev.vesper.tray</string>
 	<key>CFBundleName</key><string>Vesper</string>
 	<key>CFBundleExecutable</key><string>vesper-tray</string>
+	<key>CFBundleIconFile</key><string>Vesper</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$version</string>
 	<key>CFBundleVersion</key><string>$version</string>
