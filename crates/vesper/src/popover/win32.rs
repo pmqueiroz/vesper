@@ -1,7 +1,7 @@
 use super::direct2d::{Fonts, Target};
 use super::layout::{HEIGHT, WIDTH, build};
 use super::model::{Input, Key, Platform, Popover};
-use super::theme::{Appearance, Theme};
+use super::theme::{Appearance, Rgba, Theme};
 use crate::tray::{Request, with};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -60,7 +60,7 @@ const DWM_CORNER: f32 = 8.0;
 const WCA_ACCENT_POLICY: u32 = 19;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 const ACCENT_DRAW_ALL_BORDERS: u32 = 2;
-const ACRYLIC_TINT: u32 = 0x0100_0000;
+const ACRYLIC_TINT: f32 = 0.30;
 const WHEEL_STEP: f32 = 40.0;
 const GAP: i32 = 12;
 const EDGE: i32 = 8;
@@ -315,7 +315,12 @@ fn set_attribute(hwnd: Hwnd, attribute: u32, value: u32) -> bool {
     unsafe { DwmSetWindowAttribute(hwnd, attribute, (&raw const value).cast(), 4) >= 0 }
 }
 
-fn acrylic(hwnd: Hwnd) -> bool {
+fn abgr(color: Rgba) -> u32 {
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+    channel(color.a) << 24 | channel(color.b) << 16 | channel(color.g) << 8 | channel(color.r)
+}
+
+fn acrylic(hwnd: Hwnd, tint: Rgba) -> bool {
     let user32 = unsafe { GetModuleHandleW(wide("user32.dll").as_ptr()) };
     if user32.is_null() {
         return false;
@@ -328,7 +333,7 @@ fn acrylic(hwnd: Hwnd) -> bool {
     let mut policy = AccentPolicy {
         state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
         flags: ACCENT_DRAW_ALL_BORDERS,
-        gradient: ACRYLIC_TINT,
+        gradient: abgr(tint),
         animation: 0,
     };
     let mut data = CompositionData {
@@ -606,7 +611,17 @@ fn open(owner: Hwnd, icon_id: u32) -> std::io::Result<()> {
     let rounded = set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
     set_attribute(hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
     unsafe { DwmExtendFrameIntoClientArea(hwnd, &Margins([-1; 4])) };
-    let glass = wants_glass && acrylic(hwnd);
+    let glass_theme = Theme::new(appearance, true);
+    let tint = Rgba {
+        a: ACRYLIC_TINT,
+        ..glass_theme.panel
+    };
+    let glass = wants_glass && acrylic(hwnd, tint);
+    let theme = if glass {
+        glass_theme.over_material(0.0)
+    } else {
+        Theme::new(appearance, false)
+    };
     let radius = if rounded { DWM_CORNER } else { 0.0 };
     let target = match Target::new(hwnd, size.0 as u32, size.1 as u32, dpi as f32) {
         Ok(target) => target,
@@ -621,7 +636,7 @@ fn open(owner: Hwnd, icon_id: u32) -> std::io::Result<()> {
             owner,
             target,
             popover,
-            theme: Theme::new(appearance, glass).with_radius(radius),
+            theme: theme.with_radius(radius),
             scale,
         })
     });
@@ -673,6 +688,19 @@ mod tests {
         assert_eq!(place(icon_top, Edge::Top, top, (340, 565)), (1384, 60));
         let corner = WinRect { right: 1915, ..icon };
         assert_eq!(place(corner, Edge::Bottom, work, (340, 565)).0, 1572);
+    }
+
+    #[test]
+    fn packs_the_acrylic_tint_as_abgr() {
+        assert_eq!(
+            abgr(Rgba {
+                r: 1.0,
+                g: 0.5,
+                b: 0.0,
+                a: 0.25
+            }),
+            0x4000_80FF
+        );
     }
 
     #[test]
