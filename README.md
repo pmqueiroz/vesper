@@ -242,8 +242,6 @@ Design notes, invariants and known gaps live in [`.refs/`](./.refs/architecture.
 - An unpaired instance accepts the first peer that pairs with it.
 - The macOS driver is ad-hoc signed, not notarized. The Homebrew cask clears
   the quarantine flag on install.
-- macOS sandboxes plug-ins inside `coreaudiod`. If that sandbox blocks the
-  driver's shared memory, the Vesper devices appear but stay silent.
 - No encryption or authentication: use it on networks you trust.
 - The Windows and macOS tray menus have not been tried on real machines yet.
 
