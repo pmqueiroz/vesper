@@ -21,6 +21,11 @@ unsafe extern "C" {
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {}
 
+#[link(name = "Foundation", kind = "framework")]
+unsafe extern "C" {
+    pub static NSRunLoopCommonModes: Id;
+}
+
 pub fn class(name: &CStr) -> Class {
     unsafe { objc_getClass(name.as_ptr()) }
 }
@@ -57,4 +62,51 @@ pub fn subclass(name: &CStr, superclass: &CStr, methods: &[(&CStr, *const c_void
     }
     unsafe { objc_registerClassPair(created) };
     created
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NsRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NsPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[cfg(target_arch = "x86_64")]
+#[link(name = "objc")]
+unsafe extern "C" {
+    fn objc_msgSend_stret();
+}
+
+#[cfg(target_arch = "x86_64")]
+pub fn rect(object: Id, selector: &CStr) -> NsRect {
+    let send: unsafe extern "C" fn(*mut NsRect, Id, Sel) =
+        unsafe { std::mem::transmute(objc_msgSend_stret as unsafe extern "C" fn()) };
+    let mut out = NsRect::default();
+    unsafe { send(&mut out, object, sel(selector)) };
+    out
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub fn rect(object: Id, selector: &CStr) -> NsRect {
+    msg!(NsRect; object, selector)
+}
+
+pub fn string_of(object: Id) -> String {
+    if object.is_null() {
+        return String::new();
+    }
+    let bytes = msg!(*const std::ffi::c_char; object, c"UTF8String");
+    if bytes.is_null() {
+        return String::new();
+    }
+    unsafe { CStr::from_ptr(bytes) }.to_string_lossy().into_owned()
 }

@@ -299,6 +299,13 @@ impl Tray {
     }
 }
 
+pub fn exit() -> ! {
+    if let Some(tray) = TRAY.with(|tray| tray.borrow_mut().take()) {
+        tray.stop();
+    }
+    std::process::exit(0);
+}
+
 pub fn run() -> io::Result<()> {
     let result = start();
     #[cfg(windows)]

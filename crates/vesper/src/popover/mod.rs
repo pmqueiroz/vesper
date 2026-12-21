@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+pub mod appkit;
 #[cfg(target_os = "linux")]
 pub mod cairo;
 pub mod layout;
