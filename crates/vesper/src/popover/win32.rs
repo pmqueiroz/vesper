@@ -53,9 +53,14 @@ const MONITOR_DEFAULTTONEAREST: u32 = 2;
 const ABM_GETTASKBARPOS: u32 = 5;
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+const DWMWA_BORDER_COLOR: u32 = 34;
 const DWMWCP_ROUND: u32 = 2;
-const DWMSBT_TRANSIENTWINDOW: u32 = 3;
+const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+const DWM_CORNER: f32 = 8.0;
+const WCA_ACCENT_POLICY: u32 = 19;
+const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
+const ACCENT_DRAW_ALL_BORDERS: u32 = 2;
+const ACRYLIC_TINT: u32 = 0x0100_0000;
 const WHEEL_STEP: f32 = 40.0;
 const GAP: i32 = 12;
 const EDGE: i32 = 8;
@@ -105,6 +110,23 @@ struct IconId {
 
 #[repr(C)]
 struct Margins([i32; 4]);
+
+#[repr(C)]
+struct AccentPolicy {
+    state: u32,
+    flags: u32,
+    gradient: u32,
+    animation: u32,
+}
+
+#[repr(C)]
+struct CompositionData {
+    attribute: u32,
+    data: *mut c_void,
+    size: usize,
+}
+
+type SetCompositionAttribute = unsafe extern "system" fn(Hwnd, *mut CompositionData) -> i32;
 
 #[repr(C)]
 struct TrackMouse {
@@ -174,6 +196,7 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetProcAddress(module: Handle, name: *const u8) -> *mut c_void;
     fn GlobalAlloc(flags: u32, bytes: usize) -> Handle;
     fn GlobalLock(memory: Handle) -> *mut c_void;
     fn GlobalUnlock(memory: Handle) -> i32;
@@ -290,6 +313,30 @@ fn appearance() -> Appearance {
 
 fn set_attribute(hwnd: Hwnd, attribute: u32, value: u32) -> bool {
     unsafe { DwmSetWindowAttribute(hwnd, attribute, (&raw const value).cast(), 4) >= 0 }
+}
+
+fn acrylic(hwnd: Hwnd) -> bool {
+    let user32 = unsafe { GetModuleHandleW(wide("user32.dll").as_ptr()) };
+    if user32.is_null() {
+        return false;
+    }
+    let address = unsafe { GetProcAddress(user32, c"SetWindowCompositionAttribute".as_ptr().cast()) };
+    if address.is_null() {
+        return false;
+    }
+    let set: SetCompositionAttribute = unsafe { std::mem::transmute(address) };
+    let mut policy = AccentPolicy {
+        state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
+        flags: ACCENT_DRAW_ALL_BORDERS,
+        gradient: ACRYLIC_TINT,
+        animation: 0,
+    };
+    let mut data = CompositionData {
+        attribute: WCA_ACCENT_POLICY,
+        data: (&raw mut policy).cast(),
+        size: std::mem::size_of::<AccentPolicy>(),
+    };
+    unsafe { set(hwnd, &mut data) != 0 }
 }
 
 fn key(vk: usize) -> Option<Input> {
@@ -556,9 +603,11 @@ fn open(owner: Hwnd, icon_id: u32) -> std::io::Result<()> {
         DWMWA_USE_IMMERSIVE_DARK_MODE,
         (appearance == Appearance::Dark) as u32,
     );
-    set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
-    let glass = wants_glass && set_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
+    let rounded = set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
+    set_attribute(hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
     unsafe { DwmExtendFrameIntoClientArea(hwnd, &Margins([-1; 4])) };
+    let glass = wants_glass && acrylic(hwnd);
+    let radius = if rounded { DWM_CORNER } else { 0.0 };
     let target = match Target::new(hwnd, size.0 as u32, size.1 as u32, dpi as f32) {
         Ok(target) => target,
         Err(err) => {
@@ -572,7 +621,7 @@ fn open(owner: Hwnd, icon_id: u32) -> std::io::Result<()> {
             owner,
             target,
             popover,
-            theme: Theme::new(appearance, glass),
+            theme: Theme::new(appearance, glass).with_radius(radius),
             scale,
         })
     });
