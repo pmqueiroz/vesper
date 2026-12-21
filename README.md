@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/vesper-header-dark.png">
+  <img alt="Vesper: full-duplex, low-latency LAN audio between your machines." src="assets/readme/vesper-header-light.png">
+</picture>
+
 # vesper
 
 A cross-platform (macOS, Windows, Linux), full-duplex, low-latency LAN audio
@@ -44,7 +49,8 @@ Prebuilt archives for all three platforms are attached to every
 
 Start **Vesper** (Applications on macOS, the Start menu on Windows, or
 `vesper tray` / `vesper-tray` on Linux) on both machines. A tray / menu-bar
-icon appears, grey until a peer is connected and then lit. Its menu has:
+icon appears: an outlined star over a broken horizon until a peer connects,
+then a solid star over an unbroken one. Its menu has:
 
 - **Peer**: every vesper found on the network. Pick one once; the other side
   pairs back automatically, and the pairing survives restarts and IP changes.
