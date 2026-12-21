@@ -144,6 +144,13 @@ artboards); sizes, tokens and copy come from there.
 - `Vesper.app` (built by `scripts/package-macos.sh`) has `LSUIElement` (no
   Dock icon) and `NSMicrophoneUsageDescription`. Without that key, macOS
   kills the app the first time it opens the mic.
+- **Local Network privacy gates every LAN datagram of `Vesper.app`**: without
+  it the app binds its port but sends and receives nothing, with no error in
+  the UI, while the same engine run from Terminal (`vesper run`) works on
+  Terminal's grant. `NSLocalNetworkUsageDescription` is the prompt's text.
+  The grant belongs to one build of the ad-hoc signed app, so after an update
+  the Settings toggle can read on while the new build is still blocked:
+  toggling it off and on applies it again.
 
 ## Linux (`tray::linux`)
 
