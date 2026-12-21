@@ -15,6 +15,8 @@ const POP_UP_MENU_LEVEL: isize = 101;
 const MATERIAL_POPOVER: isize = 6;
 const BLENDING_BEHIND_WINDOW: isize = 0;
 const STATE_ACTIVE: isize = 1;
+const RESIZE_STRETCH: isize = 1;
+const MATERIAL_TINT: f32 = 0.32;
 const WIDTH_SIZABLE: usize = 2;
 const HEIGHT_SIZABLE: usize = 16;
 const COMMAND: usize = 1 << 20;
@@ -27,6 +29,20 @@ const REOPEN_GUARD: Duration = Duration::from_millis(300);
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
     static NSPasteboardTypeString: Id;
+}
+
+#[repr(C)]
+struct NsSize {
+    w: f64,
+    h: f64,
+}
+
+#[repr(C)]
+struct NsEdgeInsets {
+    top: f64,
+    left: f64,
+    bottom: f64,
+    right: f64,
 }
 
 struct Open {
@@ -287,7 +303,11 @@ fn open(status_item: Id) {
         return;
     };
     let translucent = !flag(c"accessibilityDisplayShouldReduceTransparency");
-    let theme = Theme::new(appearance(), translucent);
+    let theme = if translucent {
+        Theme::new(appearance(), true).over_material(MATERIAL_TINT)
+    } else {
+        Theme::new(appearance(), false)
+    };
     let button = msg!(Id; status_item, c"button");
     let button_window = msg!(Id; button, c"window");
     let anchor = rect(button_window, c"frame");
@@ -328,15 +348,14 @@ fn open(status_item: Id) {
         msg!((); effect, c"setMaterial:", MATERIAL_POPOVER => isize);
         msg!((); effect, c"setBlendingMode:", BLENDING_BEHIND_WINDOW => isize);
         msg!((); effect, c"setState:", STATE_ACTIVE => isize);
+        let mask = rounded_mask();
+        msg!((); effect, c"setMaskImage:", mask => Id);
+        msg!((); mask, c"release");
         effect
     } else {
         let alloc = msg!(Id; class(c"NSView"), c"alloc");
         msg!(Id; alloc, c"initWithFrame:", bounds => NsRect)
     };
-    msg!((); root, c"setWantsLayer:", true => bool);
-    let layer = msg!(Id; root, c"layer");
-    msg!((); layer, c"setCornerRadius:", RADIUS as f64 => f64);
-    msg!((); layer, c"setMasksToBounds:", true => bool);
     let alloc = msg!(Id; view_class(), c"alloc");
     let view = msg!(Id; alloc, c"initWithFrame:", bounds => NsRect);
     msg!((); view, c"setAutoresizingMask:", WIDTH_SIZABLE | HEIGHT_SIZABLE => usize);
@@ -373,6 +392,35 @@ pub fn close() {
     msg!((); open.panel, c"setDelegate:", std::ptr::null_mut::<c_void>() => Id);
     msg!((); open.panel, c"orderOut:", std::ptr::null_mut::<c_void>() => Id);
     msg!(Id; open.panel, c"autorelease");
+}
+
+fn rounded_mask() -> Id {
+    let radius = RADIUS as f64;
+    let side = radius * 2.0 + 1.0;
+    let alloc = msg!(Id; class(c"NSImage"), c"alloc");
+    let image = msg!(Id; alloc, c"initWithSize:", NsSize { w: side, h: side } => NsSize);
+    msg!((); image, c"lockFocus");
+    let black = msg!(Id; class(c"NSColor"), c"blackColor");
+    msg!((); black, c"set");
+    let shape = NsRect {
+        x: 0.0,
+        y: 0.0,
+        w: side,
+        h: side,
+    };
+    let path = msg!(Id; class(c"NSBezierPath"), c"bezierPathWithRoundedRect:xRadius:yRadius:",
+        shape => NsRect, radius => f64, radius => f64);
+    msg!((); path, c"fill");
+    msg!((); image, c"unlockFocus");
+    let insets = NsEdgeInsets {
+        top: radius,
+        left: radius,
+        bottom: radius,
+        right: radius,
+    };
+    msg!((); image, c"setCapInsets:", insets => NsEdgeInsets);
+    msg!((); image, c"setResizingMode:", RESIZE_STRETCH => isize);
+    image
 }
 
 #[cfg(test)]
