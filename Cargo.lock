@@ -4,28 +4,28 @@ version = 4
 
 [[package]]
 name = "audio"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "shm",
 ]
 
 [[package]]
 name = "driver-macos"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "shm",
 ]
 
 [[package]]
 name = "driver-windows"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "shm",
 ]
 
 [[package]]
 name = "protocol"
-version = "0.3.1"
+version = "0.3.2"
 
 [[package]]
 name = "rusty-opus"
@@ -35,11 +35,11 @@ checksum = "3255d1fe9772031f725ddb6207044332972ce62ec16f838fc41eeace8983fba8"
 
 [[package]]
 name = "shm"
-version = "0.3.1"
+version = "0.3.2"
 
 [[package]]
 name = "vesper"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "audio",
  "protocol",
