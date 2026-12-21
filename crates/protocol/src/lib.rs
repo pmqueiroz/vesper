@@ -1,6 +1,8 @@
 mod announce;
+mod ping;
 
 pub use announce::{ANNOUNCE_MAGIC, Announce, MAX_NAME};
+pub use ping::{PING_MAGIC, Ping};
 
 pub const MAGIC: [u8; 2] = *b"VS";
 pub const VERSION: u8 = 1;
