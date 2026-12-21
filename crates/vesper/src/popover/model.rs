@@ -280,7 +280,7 @@ impl Popover {
             error: None,
             scroll: 0.0,
             switches,
-            slide: Anim::at(1.0, SLIDE_TIME),
+            slide: Anim::at(0.0, SLIDE_TIME),
             opened,
             copied: None,
             reduce_motion,
