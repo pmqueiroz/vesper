@@ -5,12 +5,12 @@ use super::scene::{
     Face, Hit, Measure, PathOp, Rect, Scene, Shape, Stroke, TextStyle, Weight, ellipsize_end, ellipsize_middle,
     polyline, star,
 };
+pub use super::theme::RADIUS;
 use super::theme::{GLOW, KNOB, STARLIGHT, TILE, Theme};
 use std::time::Instant;
 
 pub const WIDTH: f32 = 340.0;
 pub const HEIGHT: f32 = 565.0;
-pub const RADIUS: f32 = 18.0;
 const PAD: f32 = 8.0;
 const INSET: f32 = 18.0;
 const RIGHT: f32 = WIDTH - INSET;
@@ -641,7 +641,7 @@ pub fn build(pop: &Popover, theme: &Theme, measure: &dyn Measure, now: Instant) 
     let panel = Rect::new(0.0, 0.0, WIDTH, HEIGHT);
     builder.rounded(
         panel.inset(0.5),
-        RADIUS - 0.5,
+        theme.radius - 0.5,
         Some(theme.panel),
         Some(Stroke {
             color: theme.border,
@@ -649,7 +649,11 @@ pub fn build(pop: &Popover, theme: &Theme, measure: &dyn Measure, now: Instant) 
             dashed: false,
         }),
     );
-    builder.line(&[(RADIUS, 1.5), (WIDTH - RADIUS, 1.5)], theme.highlight, 1.0);
+    builder.line(
+        &[(theme.radius, 1.5), (WIDTH - theme.radius, 1.5)],
+        theme.highlight,
+        1.0,
+    );
     builder.header();
     builder.shapes.push(Shape::Clip {
         rect: Rect::new(0.0, CONTENT_TOP, WIDTH, CONTENT_BOTTOM - CONTENT_TOP),

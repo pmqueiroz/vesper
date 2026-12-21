@@ -34,6 +34,7 @@ pub enum Appearance {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     pub appearance: Appearance,
+    pub radius: f32,
     pub panel: Rgba,
     pub border: Rgba,
     pub highlight: Rgba,
@@ -67,12 +68,14 @@ pub const GLOW: [(f32, Rgba); 3] = [
 ];
 pub const KNOB: Rgba = hex(0xFFFFFF);
 pub const UNBLURRED_ALPHA: f32 = 0.92;
+pub const RADIUS: f32 = 18.0;
 
 impl Theme {
     pub fn new(appearance: Appearance, translucent: bool) -> Theme {
         match appearance {
             Appearance::Dark => Theme {
                 appearance,
+                radius: RADIUS,
                 panel: if translucent {
                     rgba(24, 20, 48, 0.58)
                 } else {
@@ -97,6 +100,7 @@ impl Theme {
             },
             Appearance::Light => Theme {
                 appearance,
+                radius: RADIUS,
                 panel: if translucent {
                     rgba(250, 247, 242, 0.62)
                 } else {
@@ -120,6 +124,16 @@ impl Theme {
                 star: hex(0x6A3A7C),
             },
         }
+    }
+
+    pub fn with_radius(mut self, radius: f32) -> Theme {
+        self.radius = radius;
+        self
+    }
+
+    pub fn over_material(mut self, alpha: f32) -> Theme {
+        self.panel.a = self.panel.a.min(alpha);
+        self
     }
 
     pub fn without_blur(mut self) -> Theme {
