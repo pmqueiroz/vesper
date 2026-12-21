@@ -1,16 +1,14 @@
 use super::icon::{self, Ink};
 use super::{Item, with};
+use crate::objc::{
+    Class, Id, Sel, class, msg, ns_string, objc_autoreleasePoolPop, objc_autoreleasePoolPush, sel, subclass,
+};
 use std::cell::RefCell;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::c_void;
 use std::io;
-
-type Id = *mut c_void;
-type Sel = *mut c_void;
-type Class = *mut c_void;
 
 const ACTIVATION_ACCESSORY: isize = 1;
 const VARIABLE_LENGTH: f64 = -1.0;
-const UTF8: usize = 4;
 const STATE_ON: isize = 1;
 const GLYPH_POINTS: usize = 18;
 const GLYPH_SCALES: [usize; 2] = [1, 2];
@@ -22,47 +20,9 @@ struct Size {
     height: f64,
 }
 
-#[link(name = "objc")]
-unsafe extern "C" {
-    fn objc_getClass(name: *const c_char) -> Class;
-    fn sel_registerName(name: *const c_char) -> Sel;
-    fn objc_msgSend();
-    fn objc_allocateClassPair(superclass: Class, name: *const c_char, extra: usize) -> Class;
-    fn objc_registerClassPair(class: Class);
-    fn class_addMethod(class: Class, sel: Sel, imp: *const c_void, types: *const c_char) -> bool;
-    fn objc_autoreleasePoolPush() -> *mut c_void;
-    fn objc_autoreleasePoolPop(pool: *mut c_void);
-}
-
-#[link(name = "AppKit", kind = "framework")]
-unsafe extern "C" {}
-
 #[link(name = "Foundation", kind = "framework")]
 unsafe extern "C" {
     static NSRunLoopCommonModes: Id;
-}
-
-fn class(name: &CStr) -> Class {
-    unsafe { objc_getClass(name.as_ptr()) }
-}
-
-fn sel(name: &CStr) -> Sel {
-    unsafe { sel_registerName(name.as_ptr()) }
-}
-
-macro_rules! msg {
-    ($ret:ty; $obj:expr, $sel:expr $(, $arg:expr => $ty:ty)*) => {{
-        let send: unsafe extern "C" fn(Id, Sel $(, $ty)*) -> $ret =
-            unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
-        unsafe { send($obj, sel($sel) $(, $arg)*) }
-    }};
-}
-
-fn ns_string(text: &str) -> Id {
-    let alloc = msg!(Id; class(c"NSString"), c"alloc");
-    let string = msg!(Id; alloc, c"initWithBytes:length:encoding:",
-        text.as_ptr() => *const u8, text.len() => usize, UTF8 => usize);
-    msg!(Id; string, c"autorelease")
 }
 
 struct Ui {
@@ -208,17 +168,15 @@ unsafe extern "C" fn tick(_: Id, _: Sel, _: Id) {
 }
 
 fn handler_class() -> Class {
-    let class = unsafe { objc_allocateClassPair(class(c"NSObject"), c"VesperTrayHandler".as_ptr(), 0) };
-    let handlers: [(&CStr, *const c_void); 3] = [
-        (c"menuNeedsUpdate:", menu_needs_update as *const c_void),
-        (c"activate:", activate as *const c_void),
-        (c"tick:", tick as *const c_void),
-    ];
-    for (name, imp) in handlers {
-        unsafe { class_addMethod(class, sel(name), imp, c"v@:@".as_ptr()) };
-    }
-    unsafe { objc_registerClassPair(class) };
-    class
+    subclass(
+        c"VesperTrayHandler",
+        c"NSObject",
+        &[
+            (c"menuNeedsUpdate:", menu_needs_update as *const c_void, c"v@:@"),
+            (c"activate:", activate as *const c_void, c"v@:@"),
+            (c"tick:", tick as *const c_void, c"v@:@"),
+        ],
+    )
 }
 
 pub fn run() -> io::Result<()> {
