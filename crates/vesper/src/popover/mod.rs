@@ -2,6 +2,8 @@
 pub mod appkit;
 #[cfg(target_os = "linux")]
 pub mod cairo;
+#[cfg(windows)]
+pub mod direct2d;
 pub mod layout;
 pub mod model;
 #[cfg(target_os = "macos")]
