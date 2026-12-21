@@ -31,77 +31,23 @@ pub fn is_enabled() -> bool {
 
 #[cfg(windows)]
 mod platform {
+    use crate::registry;
     use std::io;
     use std::path::Path;
 
-    const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
     const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const VALUE: &str = "Vesper";
-    const REG_SZ: u32 = 1;
-    const RRF_RT_REG_SZ: u32 = 2;
-    const ERROR_FILE_NOT_FOUND: i32 = 2;
-
-    #[link(name = "advapi32")]
-    unsafe extern "system" {
-        fn RegSetKeyValueW(key: isize, sub: *const u16, name: *const u16, kind: u32, data: *const u8, len: u32) -> i32;
-        fn RegDeleteKeyValueW(key: isize, sub: *const u16, name: *const u16) -> i32;
-        fn RegGetValueW(
-            key: isize,
-            sub: *const u16,
-            name: *const u16,
-            flags: u32,
-            kind: *mut u32,
-            data: *mut u8,
-            len: *mut u32,
-        ) -> i32;
-    }
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(Some(0)).collect()
-    }
-
-    fn check(status: i32) -> io::Result<()> {
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::from_raw_os_error(status))
-        }
-    }
 
     pub fn enable(exe: &Path, mode: &str) -> io::Result<()> {
-        let command = wide(&format!("\"{}\" {mode}", exe.display()));
-        check(unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                wide(RUN_KEY).as_ptr(),
-                wide(VALUE).as_ptr(),
-                REG_SZ,
-                command.as_ptr().cast(),
-                (command.len() * 2) as u32,
-            )
-        })
+        registry::set_string(RUN_KEY, VALUE, &format!("\"{}\" {mode}", exe.display()))
     }
 
     pub fn disable() -> io::Result<()> {
-        match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(RUN_KEY).as_ptr(), wide(VALUE).as_ptr()) } {
-            0 | ERROR_FILE_NOT_FOUND => Ok(()),
-            status => check(status),
-        }
+        registry::delete(RUN_KEY, VALUE)
     }
 
     pub fn is_enabled() -> bool {
-        let mut len = 0u32;
-        unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                wide(RUN_KEY).as_ptr(),
-                wide(VALUE).as_ptr(),
-                RRF_RT_REG_SZ,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                &mut len,
-            ) == 0
-        }
+        registry::has_string(RUN_KEY, VALUE)
     }
 }
 

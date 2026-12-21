@@ -6,6 +6,8 @@ pub mod codec;
 pub mod discovery;
 pub mod engine;
 pub mod jitter;
+#[cfg(windows)]
+mod registry;
 pub mod settings;
 pub mod signal;
 pub mod tray;
