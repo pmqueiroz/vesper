@@ -50,28 +50,38 @@ Prebuilt archives for all three platforms are attached to every
 Start **Vesper** (Applications on macOS, the Start menu on Windows, or
 `vesper tray` / `vesper-tray` on Linux) on both machines. A tray / menu-bar
 icon appears: an outlined star over a broken horizon until a peer connects,
-then a solid star over an unbroken one. Its menu has:
+then a solid star over an unbroken one. Click it to open the Vesper panel:
 
-- **Peer**: every vesper found on the network. Pick one once; the other side
-  pairs back automatically, and the pairing survives restarts and IP changes.
-- **Play peer audio on**: the output for the other machine's system audio.
-- **Send microphone from**: the input sent as your mic.
-- **Play peer microphone on**: where the other machine's mic goes, the Vesper
-  Microphone by default or any output device (see Voicemeeter below).
-- **Send system audio** / **Send microphone** toggles.
-- **Start at login**.
+- **Status card**: while waiting, this machine's six-digit pairing code (with
+  a copy button); once connected, the peer, its address, latency and live
+  OUT/IN level meters.
+- **Peer**: every vesper found on the network, with its code. Pick one once;
+  the other side pairs back automatically, and the pairing survives restarts
+  and IP changes. **Enter code…** pairs by typing the code shown on the other
+  machine.
+- **Send**: System audio and Microphone switches, and which input is sent as
+  your mic.
+- **Receive**: where the other machine's system audio plays, and where its
+  mic goes (the Vesper Microphone by default or any output device, see
+  Voicemeeter below).
+- **Start at login** and **Quit**.
+
+The panel works from the keyboard (arrows or Tab, Enter or Space, Esc to
+close). Right-click the icon for a small menu with Open Vesper and Quit.
 
 On Linux the icon uses the StatusNotifierItem protocol (KDE, XFCE, Cinnamon,
 and GNOME with the AppIndicator extension). Without a tray host, vesper keeps
-running and says so.
+running and says so. The panel needs X11 (XWayland is fine); without it the
+icon falls back to a plain menu with the same settings.
 
 ### Command line
 
 The same engine runs without a tray, which suits servers and scripting:
 
 ```sh
-vesper peers                 # who is on the network
-vesper pair studio-pc        # by name, id prefix or host address
+vesper peers                 # who is on the network, with their pairing codes
+vesper pair studio-pc        # by name, pairing code, id prefix or host address
+vesper pair 482913           # the code shown in the other machine's panel
 vesper devices               # device ids for output / input / mic_output
 vesper set output alsa_output.usb-headset   # an empty value resets to default
 vesper run                   # run in the foreground (also: plain `vesper`)
@@ -249,7 +259,7 @@ Design notes, invariants and known gaps live in [`.refs/`](./.refs/architecture.
 - The macOS driver is ad-hoc signed, not notarized. The Homebrew cask clears
   the quarantine flag on install.
 - No encryption or authentication: use it on networks you trust.
-- The Windows and macOS tray menus have not been tried on real machines yet.
+- The tray panel has not been tried on real Windows and macOS machines yet.
 
 ## License
 
