@@ -18,6 +18,19 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
 - On Windows `tray::run` shows startup errors in a message box:
   `vesper-tray` has no console, so stderr goes nowhere.
 
+## Glyph (`tray::icon`)
+
+- One rasterizer draws the tray glyph for all three OSes: a four-point star
+  over a horizon bar. Idle is an outlined star over a broken horizon,
+  connected a solid star over an unbroken one; the states differ by shape,
+  not color, so they read on monochrome template images too.
+- `HINTED` holds hand-tuned layouts for 16 to 24 px (the kit's pixel-hinted
+  SVGs); other sizes scale the nearest smaller one and round the horizon to
+  whole pixels. Retune a size there, not by scaling.
+- `Ink` picks the color: `Template` (black, macOS tints it), `OnLight`
+  (brand Ink, for light panels) and `OnDark` (white). Variants are cfg-gated
+  per OS so `-D warnings` doesn't flag the unused ones.
+
 ## Windows (`tray::windows`)
 
 - A hidden top-level window owns the `Shell_NotifyIcon` icon. A message-only
@@ -30,6 +43,10 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   Explorer restarts.
 - The icon is drawn by `tray::icon` at `SM_CXSMICON` size, so it is crisp at
   any DPI; `&` in labels is doubled (menu mnemonics).
+- The glyph is monochrome, so its ink follows the taskbar, not the app
+  theme: `SystemUsesLightTheme` (missing on older Windows means dark). It is
+  re-read on `WM_SETTINGCHANGE`, which only reaches top-level windows,
+  another reason the owner window isn't message-only.
 - `NotifyIconData` and `WndClassEx` layouts are pinned by tests (Windows CI
   only).
 
@@ -43,10 +60,10 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   tag) and the timer target (`tick:`).
 - The timer is added in `NSRunLoopCommonModes` so the engine keeps polling
   while a menu is open (tracking mode).
-- The icon is an SF Symbol template image, which adapts to light and dark
-  menu bars; a text title is used if the symbol is missing.
-  `imageWithSystemSymbolName:` needs macOS 11, which matches the cask's
-  `depends_on`.
+- The icon is a template `NSImage` built from `tray::icon` bitmaps at 1x and
+  2x of 18 pt, so macOS tints it for light and dark menu bars. Each
+  `NSBitmapImageRep` needs `setSize:` in points or the 2x rep draws twice as
+  large. A text title is used if the image can't be built.
 - Quit exits the process after stopping the engine: `[NSApp run]` never
   returns normally.
 - `Vesper.app` (built by `scripts/package-macos.sh`) has `LSUIElement` (no
@@ -66,17 +83,27 @@ maps clicks to settings changes, and drives `Engine::poll` from a UI timer.
   differs. Rebuilds happen on `AboutToShow`, after clicks, and every 2 s.
   Some hosts never call `AboutToShow`, so peers appearing must reach them.
 - dbusmenu treats `_` as a mnemonic, so labels double it.
+- `IconPixmap` is raw pixels the host can't recolor, so the ink is chosen
+  here: dark only when the portal's `color-scheme` says prefer-light
+  (`ReadOne`, falling back to the older `Read`) and the desktop isn't GNOME,
+  whose top bar stays dark in light mode. Anything else, including no portal,
+  gets white, since most panels are dark. `SettingChanged` updates it live.
+  The portal call blocks for at most 500 ms at startup.
 - Without a `StatusNotifierWatcher` (plain GNOME, headless) the engine keeps
   running and the item registers again when a watcher appears
   (`NameOwnerChanged` match).
 - Verified with `busctl` against a real session bus (properties,
-  `GetLayout`, click `Event`s, quit); never shown by a real tray host yet.
+  `GetLayout`, click `Event`s, quit, `IconPixmap` without a portal); never
+  shown by a real tray host yet.
 
 ## Autostart (`vesper::autostart`)
 
 - Starts the sibling `vesper-tray` when it exists (no console window on
   Windows), else the current exe, with an explicit `tray` or `run` argument.
-- Windows: an HKCU `Run` value. macOS: a `dev.vesper` LaunchAgent; headless
+- Windows: an HKCU `Run` value, through `vesper::registry` (the one place
+  declaring the advapi32 calls; the tray's theme lookup uses it too, and two
+  `extern` declarations of one symbol with different types trip
+  `clashing_extern_declarations`). macOS: a `dev.vesper` LaunchAgent; headless
   mode adds `KeepAlive` on failure. The file takes effect at next login, so
   nothing calls `launchctl`.
 - Linux: tray mode writes an XDG autostart `.desktop`. Headless writes a

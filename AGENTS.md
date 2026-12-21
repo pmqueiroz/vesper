@@ -12,6 +12,9 @@ explain the *why* and the gotchas.
   settings, discovery/pairing, engine, known gaps.
 - [tray.md](./.refs/tray.md) — tray menu model, per-OS tray implementations
   (Win32, Objective-C runtime, StatusNotifierItem over libdbus), autostart.
+- [brand.md](./.refs/brand.md) — brand assets: where icons, README header
+  and social image live, `.ico`/`.icns` packing, the Windows exe icon
+  resource written by `build.rs`.
 - [ci-cd.md](./.refs/ci-cd.md) — CI/CD pipeline: lint/cross-check gate,
   3-OS test matrix, macOS driver artifact, what's not set up yet.
 - [incidents/](./.refs/incidents/README.md) — postmortems + standing rules;
