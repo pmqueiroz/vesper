@@ -428,6 +428,13 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
   between them. **`ZERO_TIMESTAMP_PERIOD` must match the `ring` property**,
   which reports the same constant. The seed is always 1 because the clock
   never jumps.
+- **Selector constants live in `objects::selector` and must never share a
+  name with a value constant.** `property` glob-imports `selector::*`, which
+  shadows module items: when the selector was also called
+  `ZERO_TIMESTAMP_PERIOD`, the device reported the period as `'ring'`
+  (~1.9 billion frames), and coreaudiod segfaulted in `HALS_IOEngine2::_StartIO`
+  whenever a client started IO on Vesper Speaker (the device picker spun,
+  apps stalled). A test now pins the reported period to 16384.
 - The speaker device is the producer of `SPEAKER_RING` (`WriteMix`); the mic
   device is the consumer of `MIC_RING` (`ReadInput`), dropping backlog beyond
   three frames and zero-filling underruns. Each ring end is touched only by
@@ -461,8 +468,9 @@ Dependency direction: `vesper → {protocol, audio}`, `audio → shm`,
 
 ## Known gaps
 
-- coreaudiod runs plug-ins sandboxed; whether that sandbox allows the
-  driver's POSIX `shm_open` is unverified. If it doesn't, the devices appear
+- coreaudiod runs plug-ins sandboxed (on macOS 26 in a separate remote
+  driver service process); whether that sandbox allows the driver's POSIX
+  `shm_open` is unverified. If it doesn't, the devices appear
   but stay silent (see the driver section), and the rings need an
   XPC/Mach-service handoff instead.
 - Windows has no virtual mic driver; without `mic_output`,
