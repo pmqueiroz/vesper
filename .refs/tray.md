@@ -93,7 +93,11 @@ artboards); sizes, tokens and copy come from there.
 - Glass is the undocumented `SetWindowCompositionAttribute` acrylic accent
   (looked up with `GetProcAddress`), not `DWMWA_SYSTEMBACKDROP_TYPE`: the
   system backdrop drew the panel as a grey fill on this borderless popup.
-  The accent's own tint is near zero so the theme's panel fill is the tint.
+  **The accent carries the tint** (the theme's panel colour at
+  `ACRYLIC_TINT` alpha) and the scene's panel fill is dropped to 0
+  (`Theme::over_material(0.0)`). A near-zero accent tint renders the
+  acrylic as solid black on current Windows 11, and any panel fill drawn
+  over the accent flattens it to an opaque panel.
 - The accent fills the whole window and DWM clips it to its 8 px rounding,
   so on Windows the panel's radius is 8 px (`Theme::with_radius`), 0 where
   rounding isn't available (Windows 10). DWM's border is turned off
@@ -124,12 +128,13 @@ artboards); sizes, tokens and copy come from there.
 - The status button sends its action on left and right mouse up; right (or
   control) click pops the fallback menu, left toggles the popover.
 - Popover (`popover::appkit`, `popover::quartz`): a non-activating `NSPanel`
-  subclass that can become key, an `NSVisualEffectView` (popover material)
+  subclass that can become key, an `NSVisualEffectView` (full-screen UI material)
   under a flipped `NSView` drawing the scene with CoreGraphics + CoreText.
   The effect view is rounded with a stretchable `maskImage`, not a layer
   corner radius with `masksToBounds`, which loses the behind-window blur.
-  The material already frosts, so the panel tint drops to 0.32 alpha
-  (`Theme::over_material`) or the glass reads as solid. It closes on `windowDidResignKey:`, so the
+  The popover material frosts too heavily to see the background, so the
+  lighter full-screen UI material is used and the panel tint drops to
+  `MATERIAL_TINT` (`Theme::over_material`). It closes on `windowDidResignKey:`, so the
   panel is **autoreleased, not released**, because that callback runs on the
   panel itself.
 - `objc::rect` uses `objc_msgSend_stret` on x86_64: rects (32 bytes) come
