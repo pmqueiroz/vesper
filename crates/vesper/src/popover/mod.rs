@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+pub mod cairo;
 pub mod layout;
 pub mod model;
 pub mod scene;
