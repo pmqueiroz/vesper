@@ -38,6 +38,7 @@ pub struct Api {
     paint: unsafe extern "C" fn(Cr),
     set_source_rgba: unsafe extern "C" fn(Cr, c_double, c_double, c_double, c_double),
     set_source: unsafe extern "C" fn(Cr, Pattern),
+    set_source_surface: unsafe extern "C" fn(Cr, Surface, c_double, c_double),
     new_path: unsafe extern "C" fn(Cr),
     move_to: unsafe extern "C" fn(Cr, c_double, c_double),
     line_to: unsafe extern "C" fn(Cr, c_double, c_double),
@@ -100,6 +101,7 @@ fn load_api() -> io::Result<Api> {
             paint: cairo.get(c"cairo_paint")?,
             set_source_rgba: cairo.get(c"cairo_set_source_rgba")?,
             set_source: cairo.get(c"cairo_set_source")?,
+            set_source_surface: cairo.get(c"cairo_set_source_surface")?,
             new_path: cairo.get(c"cairo_new_path")?,
             move_to: cairo.get(c"cairo_move_to")?,
             line_to: cairo.get(c"cairo_line_to")?,
@@ -292,6 +294,17 @@ impl Painter {
             (self.api.set_source_rgba)(self.cr, 0.0, 0.0, 0.0, 0.0);
             (self.api.paint)(self.cr);
             (self.api.set_operator)(self.cr, OPERATOR_OVER);
+        }
+    }
+
+    pub fn blit(&self, image: &Image) {
+        let api = self.api;
+        unsafe {
+            (api.surface_flush)(image.surface);
+            (api.set_operator)(self.cr, OPERATOR_SOURCE);
+            (api.set_source_surface)(self.cr, image.surface, 0.0, 0.0);
+            (api.paint)(self.cr);
+            (api.set_operator)(self.cr, OPERATOR_OVER);
         }
     }
 
