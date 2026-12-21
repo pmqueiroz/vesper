@@ -106,6 +106,12 @@ discovery uses LAN broadcast on that port. When the first packet of each
 stream arrives, vesper logs `receiving <stream> from <addr>`. If that line
 never appears, packets aren't getting through.
 
+On macOS the Vesper app also needs **Local Network** access (System Settings,
+Privacy & Security, Local Network). If the other machine finds you from
+Terminal (`vesper peers`) but not from the app, turn Vesper's switch there
+off and on again: after an update macOS can keep showing it on for the
+previous build.
+
 ## How it works
 
 ```
