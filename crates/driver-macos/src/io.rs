@@ -5,7 +5,7 @@ use std::cell::UnsafeCell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-pub const OPERATION_WRITE_MIX: u32 = fourcc(b"mxwr");
+pub const OPERATION_WRITE_MIX: u32 = fourcc(b"rite");
 pub const OPERATION_READ_INPUT: u32 = fourcc(b"read");
 const MAX_MIC_LATENCY_SAMPLES: usize = 960 * objects::CHANNELS as usize * 3;
 
@@ -231,6 +231,12 @@ mod tests {
         assert!(!clock.is_running());
         clock.start(500);
         assert_eq!(clock.zero_timestamp(500, TICKS), (0.0, 500));
+    }
+
+    #[test]
+    fn operations_match_the_hal_codes() {
+        assert_eq!(OPERATION_WRITE_MIX, 0x7269_7465);
+        assert_eq!(OPERATION_READ_INPUT, 0x7265_6164);
     }
 
     #[test]
