@@ -12,11 +12,11 @@ const BORDERLESS: usize = 0;
 const NONACTIVATING: usize = 1 << 7;
 const BUFFERED: usize = 2;
 const POP_UP_MENU_LEVEL: isize = 101;
-const MATERIAL_POPOVER: isize = 6;
+const MATERIAL_FULL_SCREEN_UI: isize = 15;
 const BLENDING_BEHIND_WINDOW: isize = 0;
 const STATE_ACTIVE: isize = 1;
 const RESIZE_STRETCH: isize = 1;
-const MATERIAL_TINT: f32 = 0.32;
+const MATERIAL_TINT: f32 = 0.12;
 const WIDTH_SIZABLE: usize = 2;
 const HEIGHT_SIZABLE: usize = 16;
 const COMMAND: usize = 1 << 20;
@@ -345,7 +345,7 @@ fn open(status_item: Id) {
     let root = if translucent {
         let alloc = msg!(Id; class(c"NSVisualEffectView"), c"alloc");
         let effect = msg!(Id; alloc, c"initWithFrame:", bounds => NsRect);
-        msg!((); effect, c"setMaterial:", MATERIAL_POPOVER => isize);
+        msg!((); effect, c"setMaterial:", MATERIAL_FULL_SCREEN_UI => isize);
         msg!((); effect, c"setBlendingMode:", BLENDING_BEHIND_WINDOW => isize);
         msg!((); effect, c"setState:", STATE_ACTIVE => isize);
         let mask = rounded_mask();
