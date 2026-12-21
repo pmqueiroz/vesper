@@ -168,7 +168,7 @@ impl Engine {
 
     pub fn pair_code(&mut self, input: &str) -> io::Result<()> {
         let code = crate::code::normalize(input)
-            .ok_or_else(|| io::Error::other(format!("'{input}' is not a {}-character code", crate::code::LEN)))?;
+            .ok_or_else(|| io::Error::other(format!("'{input}' is not a {}-digit code", crate::code::LEN)))?;
         let seen = self
             .peers()
             .into_iter()
