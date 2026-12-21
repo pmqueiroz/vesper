@@ -10,6 +10,8 @@ pub mod model;
 pub mod quartz;
 pub mod scene;
 pub mod theme;
+#[cfg(windows)]
+pub mod win32;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
