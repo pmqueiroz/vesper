@@ -157,6 +157,21 @@ impl Engine {
         }
     }
 
+    pub fn code(&self) -> String {
+        crate::code::of(self.settings.id)
+    }
+
+    pub fn pair_code(&mut self, input: &str) -> io::Result<()> {
+        let code = crate::code::normalize(input)
+            .ok_or_else(|| io::Error::other(format!("'{input}' is not a {}-character code", crate::code::LEN)))?;
+        let seen = self
+            .peers()
+            .into_iter()
+            .find(|seen| crate::code::of(seen.id) == code)
+            .ok_or_else(|| io::Error::other(format!("no vesper with code {code} on this network")))?;
+        self.pair(&seen)
+    }
+
     pub fn update(&mut self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
         let mut next = self.settings.clone();
         change(&mut next);

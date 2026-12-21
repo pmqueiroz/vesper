@@ -7,7 +7,7 @@ USAGE:
     vesper [run] [options]       run the bridge in the foreground
     vesper tray                  run the bridge with a tray icon
     vesper peers                 list vesper instances on the LAN
-    vesper pair <name|id|host>   pair with a peer (remembered across restarts)
+    vesper pair <name|code|host> pair with a peer (remembered across restarts)
     vesper unpair                forget the paired peer
     vesper devices               list audio devices usable for output, input, mic_output
     vesper set <key> <value>     change a setting (an empty value resets it)

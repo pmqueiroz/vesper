@@ -121,6 +121,7 @@ fn probe(settings: &Settings) -> io::Result<Vec<Seen>> {
 fn peers() -> io::Result<()> {
     let settings = Settings::load()?;
     let found = probe(&settings)?;
+    println!("this machine: {} code {}", settings.name, crate::code::of(settings.id));
     if found.is_empty() {
         println!(
             "no peers found on UDP {} (is vesper running on the other machine?)",
@@ -133,13 +134,20 @@ fn peers() -> io::Result<()> {
         } else {
             ""
         };
-        println!("{:<24} {:016x}  {}{paired}", seen.name, seen.id, seen.addr);
+        println!(
+            "{:<24} {}  {:016x}  {}{paired}",
+            seen.name,
+            crate::code::of(seen.id),
+            seen.id,
+            seen.addr
+        );
     }
     Ok(())
 }
 
 fn matches(seen: &Seen, target: &str) -> bool {
     seen.name.eq_ignore_ascii_case(target)
+        || crate::code::matches(seen.id, target)
         || (target.len() >= 4 && format!("{:016x}", seen.id).starts_with(&target.to_ascii_lowercase()))
 }
 

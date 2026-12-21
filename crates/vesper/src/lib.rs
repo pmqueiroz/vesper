@@ -2,6 +2,7 @@ pub mod app;
 pub mod autostart;
 pub mod bridge;
 pub mod cli;
+pub mod code;
 pub mod codec;
 pub mod discovery;
 pub mod engine;
