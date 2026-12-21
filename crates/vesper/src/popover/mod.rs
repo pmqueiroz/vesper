@@ -2,6 +2,8 @@
 pub mod cairo;
 pub mod layout;
 pub mod model;
+#[cfg(target_os = "macos")]
+pub mod quartz;
 pub mod scene;
 pub mod theme;
 #[cfg(target_os = "linux")]
