@@ -126,3 +126,39 @@ fn delivers_announces_to_the_callback() {
     assert_eq!(from, sender.local_addr().unwrap());
     bridge.stop();
 }
+
+#[test]
+fn measures_latency_and_levels_between_peers() {
+    let socket_a = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let socket_b = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let peer_a = Peer::new(Some(socket_b.local_addr().unwrap()));
+    let peer_b = Peer::new(Some(socket_a.local_addr().unwrap()));
+    let (mut backend_a, mut handle_a) = MemoryBackend::new();
+    let (mut backend_b, handle_b) = MemoryBackend::new();
+    let options = |send_system| Options {
+        jitter_frames: 3,
+        send_system,
+        send_mic: false,
+    };
+    let bridge_a = Bridge::start(socket_a, options(true), peer_a, Box::new(|_, _| {}), &mut backend_a).unwrap();
+    let bridge_b = Bridge::start(socket_b, options(false), peer_b, Box::new(|_, _| {}), &mut backend_b).unwrap();
+    let (metrics_a, metrics_b) = (bridge_a.metrics(), bridge_b.metrics());
+    assert_eq!(metrics_a.latency(), None);
+
+    let feeder = feed(&mut handle_a, Source::System, 440.0, 60);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut heard = 0.0f32;
+    while Instant::now() < deadline && (metrics_a.latency().is_none() || heard < 0.1) {
+        heard = heard.max(metrics_b.levels().input);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    feeder.join().unwrap();
+
+    let latency = metrics_a.latency().expect("no pong from peer B");
+    assert!(latency < Duration::from_millis(100), "loopback latency {latency:?}");
+    assert!(metrics_a.levels().out > 0.3, "sent level {:?}", metrics_a.levels());
+    assert!(heard >= 0.1, "peer B never heard audio (peak {heard})");
+    drop((handle_a, handle_b));
+    bridge_a.stop();
+    bridge_b.stop();
+}

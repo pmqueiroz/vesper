@@ -1,4 +1,4 @@
-use crate::bridge::{Bridge, Options, Peer};
+use crate::bridge::{Bridge, Levels, Options, Peer};
 use crate::discovery::{self, Announcer, Peers, Seen};
 use crate::settings::Settings;
 use audio::{AudioBackend, Device, DeviceKind, Selection};
@@ -7,13 +7,15 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Status {
     pub peer_name: Option<String>,
     pub peer_addr: Option<SocketAddr>,
     pub online: bool,
+    pub latency: Option<Duration>,
+    pub levels: Levels,
 }
 
 pub struct Engine {
@@ -150,10 +152,13 @@ impl Engine {
             .settings
             .peer_id
             .is_some_and(|id| self.peers.list().iter().any(|seen| seen.id == id));
+        let metrics = self.bridge.as_ref().map(Bridge::metrics);
         Status {
             peer_name: self.settings.peer_name.clone(),
             peer_addr: self.peer.get(),
             online,
+            latency: metrics.as_ref().and_then(|metrics| metrics.latency()),
+            levels: metrics.map(|metrics| metrics.levels()).unwrap_or_default(),
         }
     }
 

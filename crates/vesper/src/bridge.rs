@@ -1,16 +1,20 @@
 use crate::codec::{Decoder, Encoder, MAX_PACKET};
 use crate::jitter::{JitterBuffer, Playout};
 use audio::{AudioBackend, CaptureStream, FRAME_LEN, FRAME_SAMPLES, PlaybackStream, Sink, Source};
-use protocol::{Announce, HEADER_LEN, Packet, StreamId};
+use protocol::{Announce, HEADER_LEN, Packet, Ping, StreamId};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const RECV_TIMEOUT: Duration = Duration::from_millis(100);
 const STOP_GRACE: Duration = Duration::from_secs(2);
+const PING_INTERVAL: Duration = Duration::from_secs(1);
+const LATENCY_EXPIRY: Duration = Duration::from_secs(5);
+const RTT_SMOOTHING: f64 = 0.25;
+const NO_PONG: u64 = u64::MAX;
 
 fn source_stream(source: Source) -> StreamId {
     match source {
@@ -54,7 +58,87 @@ impl Peer {
     }
 }
 
+fn peak(frame: &[f32]) -> f32 {
+    frame
+        .iter()
+        .fold(0.0f32, |loudest, sample| loudest.max(sample.abs()))
+        .min(1.0)
+}
+
+pub struct Metrics {
+    base: Instant,
+    sent: [AtomicU32; 2],
+    received: [AtomicU32; 2],
+    rtt_nanos: AtomicU64,
+    pong_at: AtomicU64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Levels {
+    pub out: f32,
+    pub input: f32,
+}
+
+impl Metrics {
+    fn new() -> Self {
+        Self {
+            base: Instant::now(),
+            sent: Default::default(),
+            received: Default::default(),
+            rtt_nanos: AtomicU64::new(0),
+            pong_at: AtomicU64::new(NO_PONG),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.base.elapsed().as_nanos() as u64
+    }
+
+    fn store(slot: &AtomicU32, frame: &[f32]) {
+        slot.store(peak(frame).to_bits(), Ordering::Relaxed);
+    }
+
+    fn loudest(slots: &[AtomicU32; 2]) -> f32 {
+        slots
+            .iter()
+            .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
+            .fold(0.0, f32::max)
+    }
+
+    pub fn levels(&self) -> Levels {
+        Levels {
+            out: Self::loudest(&self.sent),
+            input: Self::loudest(&self.received),
+        }
+    }
+
+    fn record_pong(&self, token: u64) {
+        let now = self.now();
+        if token > now {
+            return;
+        }
+        let sample = (now - token) as f64;
+        let previous = self.rtt_nanos.load(Ordering::Relaxed);
+        let smoothed = if self.pong_at.load(Ordering::Relaxed) == NO_PONG {
+            sample
+        } else {
+            previous as f64 + (sample - previous as f64) * RTT_SMOOTHING
+        };
+        self.rtt_nanos.store(smoothed as u64, Ordering::Relaxed);
+        self.pong_at.store(now, Ordering::Relaxed);
+    }
+
+    pub fn latency(&self) -> Option<Duration> {
+        let pong_at = self.pong_at.load(Ordering::Relaxed);
+        if pong_at == NO_PONG || self.now().saturating_sub(pong_at) > LATENCY_EXPIRY.as_nanos() as u64 {
+            return None;
+        }
+        Some(Duration::from_nanos(self.rtt_nanos.load(Ordering::Relaxed) / 2))
+    }
+}
+
 pub struct Bridge {
+    metrics: Arc<Metrics>,
     shutdown: Arc<AtomicBool>,
     threads: Vec<(String, JoinHandle<()>)>,
 }
@@ -69,7 +153,9 @@ impl Bridge {
     ) -> io::Result<Self> {
         socket.set_read_timeout(Some(RECV_TIMEOUT))?;
         let shutdown = Arc::new(AtomicBool::new(false));
+        let metrics = Arc::new(Metrics::new());
         let mut bridge = Self {
+            metrics: metrics.clone(),
             shutdown: shutdown.clone(),
             threads: Vec::new(),
         };
@@ -82,7 +168,8 @@ impl Bridge {
         {
             match backend.open_capture(source) {
                 Ok(capture) => {
-                    let sender = Sender::new(capture, socket.try_clone()?, peer.clone(), source_stream(source))?;
+                    let stream = source_stream(source);
+                    let sender = Sender::new(capture, socket.try_clone()?, peer.clone(), stream, metrics.clone())?;
                     bridge.spawn(format!("send-{source:?}"), move |stop| sender.run(stop))?;
                 }
                 Err(err) => eprintln!("vesper: not sending {source:?}: {err}"),
@@ -100,8 +187,9 @@ impl Bridge {
                     )));
                     jitters[stream as usize] = Some(jitter.clone());
                     let decoder = Decoder::new()?;
+                    let metrics = metrics.clone();
                     bridge.spawn(format!("play-{sink:?}"), move |stop| {
-                        playout(playback, decoder, jitter, stop)
+                        playout(playback, decoder, jitter, &metrics.received[stream as usize], stop)
                     })?;
                 }
                 Err(err) => eprintln!("vesper: not playing {sink:?}: {err}"),
@@ -109,7 +197,7 @@ impl Bridge {
         }
 
         bridge.spawn("recv".into(), move |stop| {
-            receive(socket, peer, on_announce, jitters, stop)
+            receive(socket, peer, on_announce, jitters, &metrics, stop)
         })?;
         Ok(bridge)
     }
@@ -128,6 +216,10 @@ impl Bridge {
         })?;
         self.threads.push((name, handle));
         Ok(())
+    }
+
+    pub fn metrics(&self) -> Arc<Metrics> {
+        self.metrics.clone()
     }
 
     pub fn shutdown_flag(&self) -> Arc<AtomicBool> {
@@ -163,16 +255,24 @@ struct Sender {
     peer: Peer,
     stream: StreamId,
     encoder: Encoder,
+    metrics: Arc<Metrics>,
 }
 
 impl Sender {
-    fn new(capture: Box<dyn CaptureStream>, socket: UdpSocket, peer: Peer, stream: StreamId) -> io::Result<Self> {
+    fn new(
+        capture: Box<dyn CaptureStream>,
+        socket: UdpSocket,
+        peer: Peer,
+        stream: StreamId,
+        metrics: Arc<Metrics>,
+    ) -> io::Result<Self> {
         Ok(Self {
             capture,
             socket,
             peer,
             stream,
             encoder: Encoder::new(stream)?,
+            metrics,
         })
     }
 
@@ -182,6 +282,7 @@ impl Sender {
         let mut seq = 0u32;
         while !stop.load(Ordering::Relaxed) {
             self.capture.read_frame(&mut frame)?;
+            Metrics::store(&self.metrics.sent[self.stream as usize], &frame);
             let Some(peer) = self.peer.get() else { continue };
             let payload = self.encoder.encode(&frame)?;
             datagram.clear();
@@ -222,11 +323,19 @@ fn receive(
     peer: Peer,
     mut on_announce: OnAnnounce,
     jitters: [Option<SharedJitter>; 2],
+    metrics: &Metrics,
     stop: &AtomicBool,
 ) -> io::Result<()> {
     let mut buf = [0u8; 2048];
     let mut heard = [false; 2];
+    let mut last_ping: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
+        if let Some(target) = peer.get()
+            && last_ping.is_none_or(|at| at.elapsed() >= PING_INTERVAL)
+        {
+            last_ping = Some(Instant::now());
+            let _ = socket.send_to(&Ping::Request(metrics.now()).encode(), target);
+        }
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(received) => received,
             Err(err) if is_transient(&err) => continue,
@@ -236,7 +345,22 @@ fn receive(
             on_announce(announce, from);
             continue;
         }
-        if peer.get().map(|addr| addr.ip()) != Some(from.ip()) {
+        let from_peer = peer.get().map(|addr| addr.ip()) == Some(from.ip());
+        if let Ok(ping) = Ping::parse(&buf[..len]) {
+            match ping.reply() {
+                Some(reply) => {
+                    let _ = socket.send_to(&reply.encode(), from);
+                }
+                None if from_peer => {
+                    if let Ping::Reply(token) = ping {
+                        metrics.record_pong(token);
+                    }
+                }
+                None => {}
+            }
+            continue;
+        }
+        if !from_peer {
             continue;
         }
         let Ok(packet) = Packet::parse(&buf[..len]) else {
@@ -257,6 +381,7 @@ fn playout(
     mut playback: Box<dyn PlaybackStream>,
     mut decoder: Decoder,
     jitter: SharedJitter,
+    level: &AtomicU32,
     stop: &AtomicBool,
 ) -> io::Result<()> {
     let mut frame = [0.0f32; FRAME_LEN];
@@ -269,6 +394,7 @@ fn playout(
                 Playout::Idle => frame.fill(0.0),
             }
         }
+        Metrics::store(level, &frame);
         playback.write_frame(&frame)?;
     }
     Ok(())
