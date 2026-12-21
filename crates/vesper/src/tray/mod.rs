@@ -8,10 +8,13 @@ mod windows;
 
 use crate::cli::Overrides;
 use crate::engine::Engine;
+use crate::popover::model::{Devices, PeerEntry};
+use crate::popover::{Effect, Popover, Snapshot};
 use audio::DeviceKind;
 use std::cell::RefCell;
 use std::io;
 use std::time::Duration;
+use std::time::Instant;
 
 pub const TICK: Duration = Duration::from_millis(200);
 
@@ -40,7 +43,15 @@ pub enum Action {
     SendSystem(bool),
     SendMic(bool),
     Autostart(bool),
+    Open,
     Quit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    Close,
+    Quit,
+    Copy(String),
 }
 
 pub struct Tray {
@@ -173,12 +184,92 @@ impl Tray {
         items
     }
 
+    pub fn fallback_menu(&mut self) -> Vec<Item> {
+        self.actions.clear();
+        vec![
+            self.action("Open Vesper", None, Action::Open),
+            Item::Separator,
+            self.action("Quit Vesper", None, Action::Quit),
+        ]
+    }
+
+    pub fn chosen(&self, id: usize) -> Option<Action> {
+        id.checked_sub(1).and_then(|index| self.actions.get(index)).cloned()
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let status = self.engine.status();
+        let settings = self.engine.settings();
+        Snapshot {
+            own_code: self.engine.code(),
+            online: status.online,
+            paired: settings.peer_id.is_some() || settings.peer_addr.is_some(),
+            paired_id: settings.peer_id,
+            peer_name: status.peer_name,
+            peer_addr: status.peer_addr.map(|addr| addr.to_string()),
+            latency: status.latency,
+            levels: status.levels,
+            send_system: settings.send_system,
+            send_mic: settings.send_mic,
+            autostart: crate::autostart::is_enabled(),
+            output: settings.output.clone(),
+            input: settings.input.clone(),
+            mic_output: settings.mic_output.clone(),
+            peers: self
+                .engine
+                .peers()
+                .into_iter()
+                .map(|seen| PeerEntry {
+                    id: seen.id,
+                    code: crate::code::of(seen.id),
+                    name: seen.name,
+                    addr: seen.addr.ip().to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    pub fn devices(&mut self) -> Devices {
+        Devices {
+            outputs: self.engine.devices(DeviceKind::Output).unwrap_or_default(),
+            inputs: self.engine.devices(DeviceKind::Input).unwrap_or_default(),
+        }
+    }
+
+    pub fn handle(&mut self, popover: &mut Popover, effects: Vec<Effect>, now: Instant) -> Vec<Request> {
+        let mut requests = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::Apply(action) => {
+                    if self.apply(action) {
+                        requests.push(Request::Quit);
+                    }
+                }
+                Effect::PairCode(code) => match self.engine.pair_code(&code) {
+                    Ok(()) => popover.code_paired(now),
+                    Err(err) => popover.code_failed(err.to_string()),
+                },
+                Effect::LoadDevices => popover.devices = self.devices(),
+                Effect::Copy(text) => requests.push(Request::Copy(text)),
+                Effect::Close => requests.push(Request::Close),
+                Effect::Quit => requests.push(Request::Quit),
+            }
+        }
+        popover.update(self.snapshot(), now);
+        requests
+    }
+
     pub fn activate(&mut self, id: usize) -> bool {
-        let Some(action) = id.checked_sub(1).and_then(|index| self.actions.get(index)).cloned() else {
-            return false;
-        };
+        match self.chosen(id) {
+            Some(action) => self.apply(action),
+            None => false,
+        }
+    }
+
+    pub fn apply(&mut self, action: Action) -> bool {
         let result = match action {
             Action::Quit => return true,
+            Action::Open => return false,
             Action::Pair(id) => match self.engine.peers().into_iter().find(|seen| seen.id == id) {
                 Some(seen) => self.engine.pair(&seen),
                 None => Err(io::Error::other("that peer is no longer on the network")),
@@ -276,6 +367,44 @@ mod tests {
         let quit = find(&menu, "Quit Vesper").unwrap();
         assert!(tray.activate(quit));
         assert!(!tray.activate(9999));
+        tray.stop();
+    }
+
+    #[test]
+    fn fallback_menu_opens_or_quits() {
+        let (mut tray, _handle) = tray();
+        let menu = tray.fallback_menu();
+        let open = find(&menu, "Open Vesper").unwrap();
+        assert_eq!(tray.chosen(open), Some(Action::Open));
+        assert!(!tray.activate(open));
+        assert!(tray.activate(find(&menu, "Quit Vesper").unwrap()));
+        tray.stop();
+    }
+
+    #[test]
+    fn popover_effects_reach_the_engine() {
+        use crate::popover::{Platform, Popover};
+        let (mut tray, _handle) = tray();
+        let now = Instant::now();
+        let snapshot = tray.snapshot();
+        assert_eq!(snapshot.own_code, crate::code::of(tray.engine.settings().id));
+        assert!(!snapshot.online && !snapshot.paired);
+        let mut popover = Popover::new(snapshot, Devices::default(), Platform::Linux, true, now);
+        let requests = tray.handle(
+            &mut popover,
+            vec![
+                Effect::Apply(Action::SendMic(true)),
+                Effect::PairCode("123456".into()),
+                Effect::Copy("123456".into()),
+                Effect::Close,
+            ],
+            now,
+        );
+        assert!(tray.engine.settings().send_mic);
+        assert!(popover.snapshot.send_mic);
+        assert!(popover.error.as_deref().is_some_and(|error| error.contains("123456")));
+        assert_eq!(requests, vec![Request::Copy("123456".into()), Request::Close]);
+        assert_eq!(tray.handle(&mut popover, vec![Effect::Quit], now), vec![Request::Quit]);
         tray.stop();
     }
 }
