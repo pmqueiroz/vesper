@@ -42,6 +42,7 @@ cat > "$app/Info.plist" <<PLIST
 	<key>LSMinimumSystemVersion</key><string>11.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Vesper sends your microphone to the paired computer.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Vesper finds the other computer on your network and streams audio to it.</string>
 </dict>
 </plist>
 PLIST
