@@ -564,7 +564,7 @@ impl Builder<'_> {
 
     fn code_view(&mut self) {
         let top = self.back_row("Enter code");
-        let top = self.hint(top, "Type the code shown on the other machine’s Vesper.");
+        let top = self.hint(top, "Type the code shown on the other machine.");
         let field = Rect::new(INSET, top + 8.0, RIGHT - INSET, 44.0);
         self.rounded(
             field,
