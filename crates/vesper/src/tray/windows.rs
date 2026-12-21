@@ -1,5 +1,6 @@
 use super::icon::{self, Ink};
-use super::{Item, with};
+use super::{Action, Item, with};
+use crate::popover::win32 as popover;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
@@ -33,6 +34,8 @@ const TPM_RETURNCMD: u32 = 0x100;
 const SM_CXSMICON: i32 = 49;
 const TIMER_ID: usize = 1;
 const MB_ICONERROR: u32 = 0x10;
+const ICON_ID: u32 = 1;
+const PER_MONITOR_AWARE_V2: isize = -4;
 const PERSONALIZE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
 #[repr(C)]
@@ -128,6 +131,7 @@ unsafe extern "system" {
     ) -> Handle;
     fn DestroyIcon(icon: Handle) -> i32;
     fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, kind: u32) -> i32;
+    fn SetProcessDpiAwarenessContext(context: isize) -> i32;
 }
 
 #[link(name = "shell32")]
@@ -185,7 +189,7 @@ fn notify(message: u32, ui: &Ui) {
     let mut data: NotifyIconData = unsafe { std::mem::zeroed() };
     data.size = size_of::<NotifyIconData>() as u32;
     data.hwnd = ui.hwnd;
-    data.id = 1;
+    data.id = ICON_ID;
     data.flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.callback_message = WM_TRAY;
     data.icon = ui.icon;
@@ -251,7 +255,8 @@ fn build(menu: Handle, items: &[Item]) {
 }
 
 fn show_menu(hwnd: Hwnd) {
-    let Some(items) = with(|tray| tray.menu()) else {
+    popover::close();
+    let Some(items) = with(|tray| tray.fallback_menu()) else {
         return;
     };
     let menu = unsafe { CreatePopupMenu() };
@@ -273,6 +278,10 @@ fn show_menu(hwnd: Hwnd) {
         DestroyMenu(menu);
         chosen
     };
+    if chosen > 0 && with(|tray| tray.chosen(chosen as usize)).flatten() == Some(Action::Open) {
+        popover::toggle(hwnd, ICON_ID);
+        return;
+    }
     if chosen > 0 && with(|tray| tray.activate(chosen as usize)) == Some(true) {
         unsafe { DestroyWindow(hwnd) };
         return;
@@ -283,7 +292,8 @@ fn show_menu(hwnd: Hwnd) {
 unsafe extern "system" fn window_proc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
     let taskbar_created = UI.with(|ui| ui.borrow().as_ref().map_or(0, |ui| ui.taskbar_created));
     match msg {
-        WM_TRAY if matches!(lparam as u32, WM_LBUTTONUP | WM_RBUTTONUP) => show_menu(hwnd),
+        WM_TRAY if lparam as u32 == WM_LBUTTONUP => popover::toggle(hwnd, ICON_ID),
+        WM_TRAY if lparam as u32 == WM_RBUTTONUP => show_menu(hwnd),
         WM_TIMER => {
             with(|tray| tray.tick());
             if crate::signal::interrupted() {
@@ -301,6 +311,7 @@ unsafe extern "system" fn window_proc(hwnd: Hwnd, msg: u32, wparam: usize, lpara
             refresh(false);
         }
         WM_DESTROY => {
+            popover::close();
             UI.with(|ui| {
                 if let Some(ui) = ui.borrow().as_ref() {
                     notify(NIM_DELETE, ui);
@@ -320,6 +331,7 @@ pub fn fatal(message: &str) {
 }
 
 pub fn run() -> io::Result<()> {
+    unsafe { SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) };
     let class_name = wide("VesperTray");
     let instance = unsafe { GetModuleHandleW(null()) };
     let class = WndClassEx {
